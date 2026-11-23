@@ -1,0 +1,5 @@
+# Normalisasi akhir baris di repo; file berikut selalu CRLF saat di-checkout
+* text=auto
+# File .bat dengan akhir baris LF bisa membuat "goto" / label di cmd gagal
+*.bat text eol=crlf
+*.cmd text eol=crlf

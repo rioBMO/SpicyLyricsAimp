@@ -1,0 +1,33 @@
+ALAT LIRIK PER KATA - Spicy Lyrics for AIMP
+============================================
+
+Alat ini OPSIONAL. Tanpa alat ini plugin tetap menyalakan lirik per kata dengan waktu perkiraan.
+Dengan alat ini, waktu tiap kata diambil dari suara lagunya sendiri, jadi lebih pas.
+
+Cara kerja: lagu yang sudah punya lirik sinkron per baris (file .lrc di folder lagu, atau lirik
+di tag file) didengarkan oleh AI Whisper, lalu setiap katanya dicocokkan. Hasilnya disimpan
+sebagai "NamaLagu.elrc" di samping file lagu. File lagu dan .lrc tidak diubah.
+
+KEBUTUHAN
+- Windows 10/11 64-bit
+- Ruang kosong sekitar 6 GB (alat + model AI)
+- Koneksi internet saat memasang (unduhan sekitar 3 GB)
+- Disarankan: kartu grafis NVIDIA (sekitar 5-20 detik per lagu).
+  Tanpa NVIDIA tetap bisa, tapi jauh lebih lambat.
+- Format lagu: FLAC, MP3, WAV, OGG, OPUS (M4A belum didukung)
+
+LANGKAH
+1. Ekstrak ZIP ini ke folder mana saja, misalnya Documents\SpicyLyricsAlign.
+   (Jangan dijalankan langsung dari dalam ZIP.)
+2. Klik dua kali "Pasang-Align-Lyrics.bat". Sekali saja.
+   Kalau Python belum ada, halaman unduhannya akan dibuka: pasang Python 3.13 dan centang
+   "Add python.exe to PATH", lalu klik dua kali file itu lagi.
+3. Klik dua kali "Buat-Lirik-Per-Kata.bat", lalu pilih folder musik (subfolder ikut diproses).
+   Bisa juga: seret folder atau file lagu ke "Buat-Lirik-Per-Kata.bat".
+   Pertama kali dipakai, model AI (sekitar 1,5 GB) diunduh dulu.
+4. Di AIMP, ganti lagu atau tekan F5 di jendela lirik.
+
+CATATAN
+- Lagu yang sudah punya .elrc dilewati, jadi aman dijalankan ulang setelah menambah lagu baru.
+- Kalau hasil satu lagu terasa meleset, hapus file .elrc-nya. Plugin kembali memakai perkiraan.
+- Baris seperti "(Oh, oh)" atau "♪" kadang tidak bisa dicocokkan. Untuk baris itu dipakai perkiraan.

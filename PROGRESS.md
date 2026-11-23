@@ -1,0 +1,131 @@
+# Progress
+
+Status pengerjaan Spicy Lyrics for AIMP: apa yang sudah selesai, apa yang sudah diuji, dan apa
+yang masih perlu dikerjakan. Centang kotaknya (`- [x]`) saat sebuah pekerjaan selesai.
+
+Terakhir diperbarui: 2026-11-23 · Versi kode: **0.1.0** (belum dirilis)
+
+Lihat juga: [README.md](README.md) (pengguna) · [DEVELOPMENT.md](DEVELOPMENT.md) (build, rilis, catatan teknis)
+
+**Keterangan status uji**
+
+| Tanda | Arti |
+|---|---|
+| ✅ AIMP | Sudah dicoba dan dipastikan jalan di AIMP 5.40 x64 |
+| 🧪 Uji | Lolos uji otomatis (Edge headless / folder AIMP tiruan), belum dicoba di AIMP |
+| ⬜ | Belum diuji |
+
+---
+
+## Sudah selesai
+
+### Inti plugin
+
+| Fitur | Status |
+|---|---|
+| Plugin .NET (aimp_dotnet 5.3) termuat di AIMP 5.40 x64 | ✅ AIMP |
+| Menu AIMP "Spicy Lyrics" + hotkey Ctrl+Shift+L (lokal, bisa dijadikan global) | ✅ AIMP |
+| Jendela WebView2, sinkron posisi lagu 10x per detik, data di `%LOCALAPPDATA%` | ✅ AIMP |
+| Kontrol: putar/jeda, prev (kembali ke awal kalau > 3 detik), next, shuffle, repeat, volume | ⬜ |
+| Mute memakai mute bawaan AIMP (unmute kembali ke volume semula) | 🧪 Uji |
+| ❤ = rating 5 bintang di AIMP | ⬜ |
+
+### Lirik
+
+| Fitur | Status |
+|---|---|
+| File lirik di folder lagu dengan nama sama (`.elrc`) | ✅ AIMP |
+| Pencocokan nama bebas urutan judul–artis (`Judul - Artis.lrc` untuk `Artis - Judul.flac`) | 🧪 Uji (23/23 lagu, lewat kode) |
+| Lirik dari tag file | ⬜ |
+| lrclib.net + cache; utamakan lirik sinkron, tetap pakai lirik biasa kalau hanya itu yang ada | 🧪 Uji |
+| Highlight per kata dari Enhanced LRC / TTML | ✅ AIMP |
+| Estimasi per kata untuk lirik per baris (bisa dimatikan di ⚙) | 🧪 Uji |
+| Alat lirik per kata dari audio (`tools/align_lyrics.py`, Whisper/stable-ts): 30 lagu diproses | ✅ AIMP |
+| File klik-dua-kali untuk alat tersebut (`Pasang-Align-Lyrics.bat`, `Buat-Lirik-Per-Kata.bat`) | 🧪 Uji |
+
+### Tampilan dan animasi
+
+| Fitur | Status |
+|---|---|
+| Background bergerak (Kawarp, pengaturan sama dengan Spicy Lyrics) | ✅ AIMP |
+| Up Next dengan cover (cover dibaca langsung dari FLAC/MP3) | ✅ AIMP |
+| ✕ di Up Next = lewati sekali, tanpa mengubah playlist | 🧪 Uji |
+| Tab Playlist dengan filter Album / Folder, cover dimuat bertahap | ✅ AIMP |
+| Tukar sisi panel lagu ↔ lirik, dengan animasi | ✅ AIMP |
+| Saat ditukar, scrollbar lirik di tepi kiri jendela | 🧪 Uji |
+| Ikon layar penuh berganti sesuai status | ✅ AIMP |
+| Animasi kata ala Spicy Lyrics (pegas: skala, naik-turun, glow) + per huruf untuk kata panjang | 🧪 Uji |
+| Transisi ganti lagu (lirik, judul, cover) | 🧪 Uji |
+| Blur baris 1,25 px per jarak + scroll pegas | 🧪 Uji |
+| Titik interlude beranimasi; animasi pindah Lirik ↔ Up Next ↔ Playlist | 🧪 Uji |
+
+### Distribusi
+
+| Fitur | Status |
+|---|---|
+| Installer Inno Setup: cari folder AIMP, tolak AIMP 32-bit, pasang WebView2 / VC++ kalau perlu, uninstaller | 🧪 Uji (folder tiruan, mode senyap) |
+| `build-installer.ps1`: build + installer + ZIP alat dalam satu perintah | 🧪 Uji |
+| README (pengguna) dan DEVELOPMENT (developer) | — |
+
+### Masalah yang sudah diperbaiki
+
+- Plugin tidak muncul di AIMP: DLL native `WebView2Loader.dll` di folder utama membuat loader
+  aimp_dotnet gagal tanpa pesan. Sekarang file itu ada di `native\`.
+- Cover Up Next kosong: `GetFileInfoFromFileUri` di AimpSDK 5.3 rusak. Cover sekarang dibaca
+  langsung dari file, termasuk file yang sedang dibuka AIMP.
+- `.lrc` tidak ditemukan karena nama file `Judul - Artis.lrc` tidak sama dengan `Artis - Judul.flac`.
+- Unmute selalu kembali ke 80%.
+- ✕ di Up Next mematikan centang lagu di playlist secara permanen.
+- lrclib menolak hasil yang hanya punya lirik biasa.
+- Jendela tetap tanpa bingkai kalau ditutup saat layar penuh.
+
+---
+
+## Perlu dikerjakan sebelum rilis pertama (v0.1.0)
+
+- [ ] Buat repo GitHub (lihat bagian "Membuat repo" di bawah)
+- [x] Pilih lisensi dan tambahkan file `LICENSE` (MIT)
+- [x] Samakan nama pembuat: `rioBMO` di plugin dan installer
+- [x] Tambahkan keterangan di README bahwa proyek ini tidak berafiliasi dengan Spicy Lyrics
+- [ ] Pasang .NET SDK 8 di laptop developer (`winget install Microsoft.DotNet.SDK.8`)
+- [ ] Coba di AIMP semua yang masih bertanda 🧪 atau ⬜ di atas, terutama:
+  - [ ] animasi baru (kata/huruf, ganti lagu, scroll, interlude) dan scrollbar kiri saat ditukar
+  - [ ] tombol kontrol, ❤ (rating), mute, dan ✕ di Up Next
+  - [ ] lirik dari tag, `.lrc` dengan nama `Judul - Artis`, estimasi per kata, dan lrclib (lagu tanpa lirik lokal)
+- [ ] Coba installer secara biasa (wizard, bukan mode senyap) ke AIMP sungguhan
+- [ ] Coba installer di Windows yang belum punya WebView2 / VC++ (misalnya Windows Sandbox), untuk memastikan unduhannya jalan
+- [ ] Tambahkan screenshot ke README
+- [ ] Jalankan daftar periksa rilis di DEVELOPMENT.md bagian 5, lalu buat GitHub Release `v0.1.0`
+
+## Sudah diketahui, belum dikerjakan
+
+- [ ] Tombol ❤ di baris Up Next hanya mengubah ikon, belum memberi rating di AIMP
+- [ ] Versi masih ditulis di tiga tempat (`.csproj`, `Plugin.cs`, User-Agent); sebaiknya satu sumber
+- [ ] Installer belum mengaktifkan plugin di AIMP otomatis (cara aman mengubah `AIMP.ini` belum dipastikan)
+- [ ] Installer belum ditandatangani digital, jadi muncul peringatan SmartScreen
+
+## Ide / nanti
+
+- [ ] Dukungan AIMP 32-bit (build x86 + installer memilih otomatis)
+- [ ] Alat align mendukung M4A/AAC
+- [ ] Animasi per huruf yang mendorong huruf di sebelahnya, seperti mode "Bloom" Spicy Lyrics
+- [ ] Antarmuka bahasa Inggris (sekarang teks halaman berbahasa Indonesia)
+- [ ] Cek pembaruan otomatis dari GitHub Releases
+
+## Batasan dari AIMP / SDK (tidak bisa diperbaiki di sisi plugin)
+
+- Saat shuffle aktif, SDK hanya memberi tahu satu lagu berikutnya. Sisa Up Next mengikuti urutan playlist.
+- Daftar lagu yang di-✕ hilang saat AIMP ditutup.
+
+---
+
+## Riwayat
+
+| Tanggal | Perubahan |
+|---|---|
+| 2026-11-19 | Kode awal dicek dan berhasil di-compile; perbaikan mute, ✕, lrclib; pencocokan `.lrc` fleksibel |
+| 2026-11-19 | Plugin berhasil termuat di AIMP (perbaikan `WebView2Loader.dll`) |
+| 2026-11-19 | Estimasi per kata + alat lirik per kata dari audio; Kawarp; cover Up Next |
+| 2026-11-19 | Tab Playlist (Album/Folder); tukar sisi; ikon layar penuh; animasi ala Spicy Lyrics |
+| 2026-11-19 | Installer Inno Setup, file klik-dua-kali alat align, README + DEVELOPMENT |
+| 2026-11-23 | Dokumen progress ini; lisensi MIT; nama pembuat diseragamkan menjadi rioBMO; keterangan "bukan proyek resmi" di README |

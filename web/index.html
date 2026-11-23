@@ -1,0 +1,1625 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AIMP Lyrics View (prototype)</title>
+<!--
+  ============================================================================
+  AIMP Lyrics View — prototype tampilan lirik ala "Spicy Lyrics"
+  ----------------------------------------------------------------------------
+  File ini berdiri sendiri (HTML + CSS + JS dalam satu file).
+
+  MODE:
+   1. Demo      : jalan otomatis dengan lirik contoh (tanpa audio).
+   2. Audio     : buka file audio (+ .lrc / .ttml / cover) dari tombol ⚙
+                  atau drag & drop ke jendela. MP3 dengan tag ID3 otomatis
+                  terbaca judul, artis, cover, dan lirik embedded (USLT).
+   3. Host/AIMP : otomatis aktif jika dibuka di dalam WebView2
+                  (window.chrome.webview tersedia). Plugin AIMP mengirim
+                  data, halaman ini hanya menampilkan.
+
+  PROTOKOL PESAN  (Plugin AIMP  ->  halaman, via PostWebMessageAsJson)
+   { "type": "track",    "title": "...", "artist": "...", "album": "...",
+                         "cover": "data:image/jpeg;base64,... atau URL",
+                         "duration": 203000 }
+   { "type": "position", "ms": 44000, "playing": true, "duration": 203000 }
+   { "type": "lyrics",   "text": "<isi file .lrc / .ttml>", "format": "lrc|ttml|text",
+                         "source": "file|tag|lrclib" }
+   { "type": "lyrics",   "loading": true }        -> tampilkan "Mencari lirik…"
+   { "type": "lyrics",   "instrumental": true }   -> tampilkan "♪ Instrumental"
+   { "type": "queue",    "source": "otw",
+                         "items": [ { "title": "...", "artist": "...",
+                                      "cover": "...", "duration": 237000 } ] }
+   { "type": "state",    "liked": false, "shuffle": false, "repeat": false,
+                         "volume": 0.8, "muted": false }
+   Kirim "position" ±4–10x per detik; di antaranya posisi diinterpolasi
+   sendiri agar animasi tetap mulus 60fps.
+
+  PROTOKOL PERINTAH  (halaman  ->  Plugin AIMP, via chrome.webview.postMessage)
+   { "cmd": "ready" } { "cmd": "toggle" } { "cmd": "next" } { "cmd": "prev" }
+   { "cmd": "seek", "ms": 12345 } { "cmd": "volume", "value": 0.5 } { "cmd": "mute" }
+   { "cmd": "like" } { "cmd": "shuffle" } { "cmd": "repeat" }
+   { "cmd": "playIndex", "index": 3 } { "cmd": "removeIndex", "index": 3 }
+   { "cmd": "close" }
+  ============================================================================
+-->
+<style>
+@property --p { syntax: '<number>'; inherits: true; initial-value: -12; }
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  height: 100%; overflow: hidden; background: #0b0b10; color: #fff;
+  font-family: "Segoe UI Variable Display", "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased; user-select: none;
+}
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+svg { display: block; }
+:root { --fs: clamp(28px, 3.3vw, 54px); }
+
+/* ---------- Background dinamis (cover diblur + berputar pelan) ---------- */
+#bg { position: fixed; inset: 0; overflow: hidden; z-index: 0; background: #101018; }
+.bg-set { position: absolute; inset: 0; opacity: 0; transition: opacity 1.4s ease; }
+.bg-set.show { opacity: 1; }
+.bg-blob {
+  position: absolute; border-radius: 50%; background-size: cover; background-position: center;
+  filter: blur(80px) saturate(1.8) brightness(.85); will-change: transform;
+}
+.b1 { width: 150vmax; height: 150vmax; left: calc(50% - 75vmax); top: calc(50% - 75vmax); animation: spin 70s linear infinite; }
+.b2 { width: 95vmax;  height: 95vmax;  left: calc(15% - 47.5vmax); top: calc(25% - 47.5vmax); animation: spin 48s linear infinite reverse; opacity: .7; }
+.b3 { width: 85vmax;  height: 85vmax;  left: calc(88% - 42.5vmax); top: calc(80% - 42.5vmax); animation: spin 40s linear infinite; opacity: .65; }
+.bg-shade { position: absolute; inset: 0; background: radial-gradient(ellipse at 30% 45%, rgba(0,0,0,.12), rgba(0,0,0,.45)); }
+@keyframes spin { to { transform: rotate(360deg); } }
+/* Kawarp (WebGL), dipakai kalau tersedia; blob CSS di atas jadi cadangan */
+#bgCanvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 1s ease; }
+#bgCanvas.on { opacity: 1; }
+
+/* ---------- Cover besar di kiri, memudar ke kanan ---------- */
+#art {
+  position: fixed; left: 0; top: 0; bottom: 0; width: 50vw; z-index: 1;
+  background-size: cover; background-position: center; opacity: .78;
+  -webkit-mask-image: linear-gradient(to right, #000 40%, transparent 100%);
+          mask-image: linear-gradient(to right, #000 40%, transparent 100%);
+  transition: opacity .6s ease, width .6s ease;
+}
+#art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,.65), transparent 45%); }
+
+/* ---------- Layout ---------- */
+#app { position: fixed; inset: 0; z-index: 2; display: grid; grid-template-columns: minmax(380px, 44%) 1fr; }
+/* Tukar sisi: panel lagu di kanan, lirik / Up Next di kiri */
+#app.swap { grid-template-columns: 1fr minmax(380px, 44%); }
+#app.swap .left { order: 2; }
+#app.swap #lyrics, #app.swap #queue { padding-left: 6%; padding-right: 4%; }
+/* Scrollbar lirik di tepi kiri jendela: kotak scroll dibuat rtl, isinya tetap ltr */
+#app.swap #lyrics { direction: rtl; }
+#app.swap #lyrics > * { direction: ltr; }
+body.swap #art {
+  left: auto; right: 0;
+  -webkit-mask-image: linear-gradient(to left, #000 40%, transparent 100%);
+          mask-image: linear-gradient(to left, #000 40%, transparent 100%);
+}
+.left { position: relative; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 26px 22px; min-width: 0; }
+.right { position: relative; overflow: hidden; }
+
+/* ---------- Toolbar kiri atas ---------- */
+.topbar { position: absolute; top: 10px; left: 12px; display: flex; align-items: center; gap: 10px; z-index: 10; }
+.glass { background: rgba(18,18,26,.32); backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4); border: 1px solid rgba(255,255,255,.09); }
+.pill { display: flex; gap: 2px; padding: 6px 8px; border-radius: 999px; transition: opacity .3s, transform .3s; }
+.pill.hidden { opacity: 0; transform: translateX(-8px); pointer-events: none; }
+.ib { width: 42px; height: 36px; display: grid; place-items: center; border-radius: 12px; opacity: .85; transition: background .2s, opacity .2s; }
+.ib:hover { background: rgba(255,255,255,.12); opacity: 1; }
+.ib.on { background: rgba(255,255,255,.18); opacity: 1; }
+.ib svg { width: 20px; height: 20px; }
+.dots { width: 36px; height: 36px; display: grid; place-items: center; opacity: .9; }
+
+/* ---------- Now playing + kontrol ---------- */
+.np { max-width: 475px; }
+.np-title { font-size: 22px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-artist { font-size: 14px; opacity: .82; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slider { position: relative; height: 16px; cursor: pointer; touch-action: none; }
+.slider .track { position: absolute; left: 0; right: 0; top: 6px; height: 4px; border-radius: 3px; background: rgba(255,255,255,.28); overflow: hidden; }
+.slider .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #fff; border-radius: 3px; }
+.slider:hover .track { height: 6px; top: 5px; }
+#seek { margin-top: 20px; }
+.times { display: flex; justify-content: space-between; font-size: 12px; opacity: .82; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.controls { display: flex; align-items: center; margin-top: 16px; gap: 6px; }
+.cb { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; opacity: .9; transition: opacity .2s, transform .15s; }
+.cb:hover { opacity: 1; }
+.cb:active { transform: scale(.92); }
+.cb svg { width: 20px; height: 20px; }
+.cb.big svg { width: 30px; height: 30px; }
+.cb.toggle { opacity: .55; }
+.cb.toggle.on { opacity: 1; }
+.cb.toggle.on::after { content: ''; position: absolute; width: 4px; height: 4px; border-radius: 50%; background: #fff; margin-top: 30px; }
+#like svg { width: 26px; height: 26px; }
+#like.on svg path { fill: #fff; }
+.spacer { width: 50px; }
+#vol { width: 82px; margin-left: 2px; }
+#vol .track { height: 8px; top: 4px; border-radius: 5px; }
+
+/* ---------- Lirik ---------- */
+#lyrics {
+  position: absolute; inset: 0; overflow-y: auto; padding: 42vh 9% 55vh 2%;
+  scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.35) transparent;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 13%, #000 87%, transparent 100%);
+          mask-image: linear-gradient(to bottom, transparent 0, #000 13%, #000 87%, transparent 100%);
+}
+#lyrics::-webkit-scrollbar { width: 6px; }
+#lyrics::-webkit-scrollbar-thumb { background: rgba(255,255,255,.35); border-radius: 3px; }
+.line {
+  font-size: var(--fs); font-weight: 800; line-height: 1.17; letter-spacing: -.015em;
+  padding: .12em .2em; margin: 0 -.2em .38em; border-radius: 14px; cursor: pointer;
+  filter: blur(var(--blur, 0px)); opacity: var(--op, 1);
+  transform: scale(.95); transform-origin: left center;
+  transition: filter .7s ease, opacity .7s ease, transform .7s cubic-bezier(.2,.8,.2,1), background .2s;
+}
+.line.active { transform: none; }
+/* Baris per kata: yang mengecil katanya (0.95 saat diam, seperti Spicy Lyrics), bukan barisnya */
+.line.wordsync { transform: none; }
+.line.wordsync .w:not(.letters) { transform: translateY(.01em) scale(.95); }
+.line.opposite { text-align: right; transform-origin: right center; }
+#lyrics.free .line { filter: none; }
+#lyrics.free .line:hover { background: rgba(255,255,255,.08); }
+.word { display: inline-block; white-space: nowrap; }
+.w {
+  display: inline-block; padding: .06em 0;
+  background-image: linear-gradient(90deg, #fff calc(var(--p) * 1% - 12%), rgba(255,255,255,.36) calc(var(--p) * 1% + 12%));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  transition: --p .6s ease;
+}
+/* Saat baris aktif & word-synced, --p, skala, posisi, dan glow digerakkan JS tiap frame */
+.line.active.wordsync .w { transition: none; }
+/* Kata panjang dianimasikan per huruf: pembungkusnya tanpa gradien, tiap huruf punya gradien sendiri */
+.w.letters { background: none; padding: 0; }
+.w.letters > .w { padding: .06em 0; }
+.bgv { display: block; font-size: .56em; font-weight: 700; margin-top: .12em; }
+#lyrics.static .w { --p: 112; }
+#lyrics.static .line { filter: none; transform: none; cursor: default; }
+
+.interlude { display: flex; gap: .26em; font-size: var(--fs); height: 0; opacity: 0; margin: 0; transform-origin: left center; transition: height .5s ease, opacity .5s ease, margin .5s ease; }
+.interlude.active { height: .85em; opacity: 1; margin: .1em 0 .45em; animation: breathe 2.6s ease-in-out infinite; }
+.dot { width: .28em; height: .28em; border-radius: 50%; background: #fff; opacity: .35; transform: scale(.75); }
+@keyframes breathe { 50% { transform: scale(1.12); } }
+.empty { font-size: 22px; font-weight: 700; opacity: .7; margin-top: -10vh; line-height: 1.5; }
+.empty small { display: block; font-size: 15px; font-weight: 500; opacity: .8; }
+
+/* ---------- Up Next ---------- */
+#queue { position: absolute; inset: 0; overflow-y: auto; padding: 84px 14% 90px 2%; display: none; scrollbar-width: none; }
+.right.show-queue #queue { display: block; animation: fadeIn .35s ease; }
+.right.show-queue #lyrics { display: none; }
+.right:not(.show-queue) #lyrics { animation: fadeIn .35s ease; }   /* kembali dari Up Next */
+#tabNext:not([hidden]), #tabPl:not([hidden]) { animation: fadeIn .3s ease; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } }
+#queue h1 { font-size: 30px; font-weight: 800; letter-spacing: -.02em; }
+.q-sub { font-size: 14px; opacity: .72; margin: 30px 0 14px; font-weight: 600; }
+.q-row { display: grid; grid-template-columns: 52px 1fr auto; gap: 16px; align-items: center; padding: 7px 11px; margin: 0 -11px 2px; border-radius: 12px; cursor: pointer; transition: background .15s; }
+.q-row:hover { background: rgba(255,255,255,.14); }
+.q-cover { width: 52px; height: 52px; border-radius: 4px; background-size: cover; background-position: center; position: relative; overflow: hidden; background-color: rgba(255,255,255,.1); }
+.q-cover::after { content: ''; position: absolute; inset: 0; background: rgba(0,0,0,.35) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 5v14l11-7z' fill='white'/%3E%3C/svg%3E") center/22px no-repeat; opacity: 0; transition: opacity .15s; }
+.q-row:hover .q-cover::after { opacity: 1; }
+.q-text { min-width: 0; }
+.q-title { font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.q-artist { font-size: 14px; opacity: .75; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.q-dur { font-size: 14px; opacity: .75; font-variant-numeric: tabular-nums; }
+.q-actions { display: none; gap: 4px; }
+.q-actions button { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; opacity: .85; }
+.q-actions button:hover { background: rgba(255,255,255,.15); opacity: 1; }
+.q-actions svg { width: 17px; height: 17px; }
+.q-row:hover .q-dur { display: none; }
+.q-row:hover .q-actions { display: flex; }
+
+/* ---------- Tab Up Next / Playlist ---------- */
+.q-tabs { display: flex; gap: 22px; }
+.q-tabs button { font: inherit; letter-spacing: inherit; opacity: .4; transition: opacity .15s; }
+.q-tabs button.on, .q-tabs button:hover { opacity: 1; }
+.q-chips { display: flex; gap: 8px; margin-top: 24px; }
+.q-chips button { padding: 6px 14px; border-radius: 999px; background: rgba(255,255,255,.12); font-size: 14px; font-weight: 600; transition: background .15s; }
+.q-chips button:hover { background: rgba(255,255,255,.22); }
+.q-chips button.on { background: #fff; color: #111; }
+.q-chips + .q-sub { margin-top: 18px; }
+.q-row.pl { grid-template-columns: 30px 52px 1fr auto; }
+.q-row.pl:hover .q-dur { display: block; }
+.q-num { font-size: 14px; opacity: .6; text-align: right; font-variant-numeric: tabular-nums; }
+.q-row.current { background: rgba(255,255,255,.18); }
+.q-row.current .q-title, .q-row.current .q-num { font-weight: 800; opacity: 1; }
+
+/* ---------- Toggle lirik / antrean (kanan bawah) ---------- */
+.viewtoggle { position: absolute; right: 24px; bottom: 22px; display: flex; gap: 4px; padding: 4px; border-radius: 999px; z-index: 10; }
+.viewtoggle button { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; opacity: .85; transition: background .2s, color .2s; }
+.viewtoggle button svg { width: 19px; height: 19px; }
+.viewtoggle button.on { background: rgba(255,255,255,.88); color: #15151c; opacity: 1; }
+
+/* ---------- Panel pengaturan ---------- */
+#settings { position: absolute; top: 60px; left: 62px; width: 320px; padding: 18px; border-radius: 18px; z-index: 20; display: none; font-size: 14px; user-select: text; }
+#settings.open { display: block; animation: fadeIn .2s ease; }
+#settings h2 { font-size: 16px; margin-bottom: 12px; }
+#settings .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 0; }
+#settings .btn { display: block; width: 100%; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.14); font-weight: 600; text-align: left; margin-bottom: 8px; }
+#settings .btn:hover { background: rgba(255,255,255,.22); }
+#settings input[type=number] { width: 90px; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,.2); background: rgba(0,0,0,.25); color: #fff; font: inherit; }
+#settings input[type=range] { width: 130px; accent-color: #fff; }
+#settings input[type=checkbox] { width: 18px; height: 18px; accent-color: #fff; }
+#settings .hint { font-size: 12px; opacity: .65; line-height: 1.45; margin-top: 10px; }
+#modeBadge { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,.18); letter-spacing: .04em; text-transform: uppercase; }
+
+#toast { position: fixed; left: 50%; bottom: 30px; transform: translate(-50%, 20px); padding: 10px 18px; border-radius: 999px; font-size: 14px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; z-index: 50; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+#drop { position: fixed; inset: 0; z-index: 60; display: none; place-items: center; background: rgba(0,0,0,.55); font-size: 26px; font-weight: 800; border: 3px dashed rgba(255,255,255,.6); }
+#drop.show { display: grid; }
+
+@media (max-width: 860px) {
+  #app, #app.swap { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+  .left { order: 2; padding-top: 10px; }
+  #art { width: 100vw; opacity: .35; }
+  #lyrics { padding-left: 6%; }
+}
+</style>
+</head>
+<body>
+<div id="bg"><canvas id="bgCanvas"></canvas><div class="bg-shade"></div></div>
+<div id="art"></div>
+
+<div id="app">
+  <div class="topbar">
+    <button class="dots" id="btnDots" title="Tampilkan/sembunyikan toolbar" data-icon="dots"></button>
+    <div class="pill glass" id="pill">
+      <button class="ib" id="btnQueue" title="Up Next (Q)" data-icon="list"></button>
+      <button class="ib" id="btnSwap" title="Tukar sisi panel lagu dan lirik" data-icon="swap"></button>
+      <button class="ib" id="btnFull" title="Layar penuh (F)" data-icon="full"></button>
+      <button class="ib" id="btnCopy" title="Salin lirik" data-icon="copy"></button>
+      <button class="ib" id="btnSettings" title="Pengaturan & buka file" data-icon="gear"></button>
+      <button class="ib" id="btnClose" title="Tutup" data-icon="x"></button>
+    </div>
+  </div>
+
+  <section class="left">
+    <div class="np">
+      <div class="np-title" id="title">—</div>
+      <div class="np-artist" id="artist">—</div>
+      <div class="slider" id="seek"><div class="track"><div class="fill"></div></div></div>
+      <div class="times"><span id="tCur">0:00</span><span id="tDur">0:00</span></div>
+      <div class="controls">
+        <button class="cb" id="like" title="Suka" data-icon="heart"></button>
+        <div class="spacer"></div>
+        <button class="cb toggle" id="shuffle" title="Acak" data-icon="shuffle"></button>
+        <button class="cb" id="prev" title="Sebelumnya" data-icon="prev"></button>
+        <button class="cb big" id="play" title="Putar/Jeda (Spasi)" data-icon="play"></button>
+        <button class="cb" id="next" title="Berikutnya" data-icon="next"></button>
+        <button class="cb toggle" id="repeat" title="Ulangi" data-icon="repeat"></button>
+        <button class="cb" id="mute" title="Volume" data-icon="vol" style="width:30px"></button>
+        <div class="slider" id="vol"><div class="track"><div class="fill"></div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="right" id="right">
+    <div id="lyrics"></div>
+    <div id="queue">
+      <h1 class="q-tabs"><button data-tab="next" class="on">Up Next</button><button data-tab="pl">Playlist</button></h1>
+      <div id="tabNext">
+        <div class="q-sub" id="qSub">Next</div>
+        <div id="qList"></div>
+      </div>
+      <div id="tabPl" hidden>
+        <div class="q-chips"><button data-scope="playlist" class="on">Playlist</button><button data-scope="album">Album</button><button data-scope="folder">Folder</button></div>
+        <div class="q-sub" id="plSub"></div>
+        <div id="plList"></div>
+      </div>
+    </div>
+    <div class="viewtoggle glass">
+      <button id="vLyrics" class="on" title="Lirik" data-icon="bubble"></button>
+      <button id="vQueue" title="Up Next" data-icon="queue"></button>
+    </div>
+  </section>
+
+  <div id="settings" class="glass">
+    <div class="row" style="margin-top:0"><h2 style="margin:0">Pengaturan</h2><span id="modeBadge">demo</span></div>
+    <button class="btn" id="btnOpen">📂 Buka file (audio, lirik, cover)…</button>
+    <button class="btn" id="btnDemo">✨ Kembali ke mode demo</button>
+    <div class="row"><label for="offset">Offset lirik (ms)</label><input type="number" id="offset" value="0" step="50"></div>
+    <div class="row"><label for="fsize">Ukuran lirik</label><input type="range" id="fsize" min="0.7" max="1.4" step="0.05" value="1"></div>
+    <div class="row"><label for="blurOn">Blur baris tak aktif</label><input type="checkbox" id="blurOn" checked></div>
+    <div class="row"><label for="estOn" title="Untuk lirik yang hanya sinkron per baris: kata menyala bergiliran dengan waktu perkiraan">Estimasi per kata (lirik per baris)</label><input type="checkbox" id="estOn" checked></div>
+    <div class="hint">Bisa juga drag &amp; drop file ke jendela. Format lirik: .lrc (biasa / Enhanced per kata), .ttml (per kata/suku kata, format Spicy Lyrics &amp; Apple Music), atau .txt.<br>Offset positif = lirik muncul lebih cepat.<br>Shortcut: Spasi, ←/→ (±5 dtk), Q, F.</div>
+    <input type="file" id="fileInput" multiple hidden accept="audio/*,image/*,.lrc,.ttml,.xml,.txt,.elrc">
+  </div>
+</div>
+
+<div id="toast" class="glass"></div>
+<div id="drop">Lepaskan file audio / lirik / cover di sini</div>
+
+<script>
+'use strict';
+/* =========================================================================
+   Ikon (SVG inline)
+   ========================================================================= */
+const S = 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
+const ICONS = {
+  dots:   `<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg>`,
+  list:   `<svg viewBox="0 0 24 24" ${S}><path d="M4 6h2M10 6h10M4 12h2M10 12h10M4 18h2M10 18h7"/></svg>`,
+  swap:   `<svg viewBox="0 0 24 24" ${S}><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></svg>`,
+  full:   `<svg viewBox="0 0 24 24" ${S}><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></svg>`,
+  unfull: `<svg viewBox="0 0 24 24" ${S}><path d="M9 4v4a1 1 0 0 1-1 1H4M15 4v4a1 1 0 0 0 1 1h4M20 15h-4a1 1 0 0 0-1 1v4M4 15h4a1 1 0 0 1 1 1v4"/></svg>`,
+  copy:   `<svg viewBox="0 0 24 24" ${S}><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>`,
+  gear:   `<svg viewBox="0 0 24 24" ${S}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+  x:      `<svg viewBox="0 0 24 24" ${S}><path d="M6 6l12 12M18 6 6 18"/></svg>`,
+  heart:  `<svg viewBox="0 0 24 24" ${S}><path d="M12 20s-7-4.4-9.2-8.6C1.3 8.4 3.2 5 6.6 5c2 0 3.4 1.1 4.4 2.5C12 6.1 13.4 5 15.4 5c3.4 0 5.3 3.4 3.8 6.4C19 15.6 12 20 12 20z"/></svg>`,
+  shuffle:`<svg viewBox="0 0 24 24" ${S}><path d="M16 4h4v4M4 20 20 4M20 16v4h-4M14.5 14.5 20 20M4 4l5 5"/></svg>`,
+  prev:   `<svg viewBox="0 0 24 24"><path d="M11.5 6 3 12l8.5 6V6zM21 6l-8.5 6 8.5 6V6z" fill="currentColor"/></svg>`,
+  next:   `<svg viewBox="0 0 24 24"><path d="M12.5 6 21 12l-8.5 6V6zM3 6l8.5 6L3 18V6z" fill="currentColor"/></svg>`,
+  play:   `<svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z" fill="currentColor"/></svg>`,
+  pause:  `<svg viewBox="0 0 24 24"><rect x="6" y="4" width="4.2" height="16" rx="1" fill="currentColor"/><rect x="13.8" y="4" width="4.2" height="16" rx="1" fill="currentColor"/></svg>`,
+  repeat: `<svg viewBox="0 0 24 24" ${S}><path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/></svg>`,
+  vol:    `<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4V5z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7" ${S}/></svg>`,
+  mute:   `<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4V5z" fill="currentColor"/><path d="M16 9.5l5 5M21 9.5l-5 5" ${S}/></svg>`,
+  bubble: `<svg viewBox="0 0 24 24" ${S}><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12zM8.5 10.5h7M8.5 14h4.5"/></svg>`,
+  queue:  `<svg viewBox="0 0 24 24" ${S}><path d="M3 6h13M3 12h13M3 18h8"/><path d="M15 15.5v5l4.5-2.5z" fill="currentColor"/></svg>`,
+};
+document.querySelectorAll('[data-icon]').forEach(el => el.innerHTML = ICONS[el.dataset.icon]);
+
+/* =========================================================================
+   State & elemen
+   ========================================================================= */
+const $ = s => document.querySelector(s);
+const lyricsEl = $('#lyrics'), bgEl = $('#bg'), artEl = $('#art');
+const state = {
+  mode: 'demo',                 // 'demo' | 'audio' | 'host'
+  host: !!(window.chrome && window.chrome.webview),
+  items: [], plain: '', duration: 0, offset: 0, blur: true, estimate: true, lastLyrics: null,
+  liked: false, shuffle: false, repeat: false, volume: 0.8, muted: false,
+  queue: [],
+};
+const audio = new Audio();
+audio.volume = state.volume;
+
+/* Jam pemutaran. Mode audio membaca <audio>; mode demo/host memakai jam
+   internal yang diinterpolasi antar update posisi. */
+const clock = {
+  base: 0, at: performance.now(), playing: false,
+  get() {
+    if (state.mode === 'audio') return audio.currentTime * 1000;
+    const t = this.playing ? this.base + (performance.now() - this.at) : this.base;
+    return state.duration ? Math.min(t, state.duration) : t;
+  },
+  set(ms, playing = this.playing) { this.base = ms; this.at = performance.now(); this.playing = playing; },
+};
+
+/* =========================================================================
+   Parser lirik
+   ========================================================================= */
+const GAP_INTERLUDE = 4000;   // jeda >= 4 detik -> tampilkan titik-titik interlude
+
+function lrcTime(m, s) { return (parseInt(m, 10) * 60 + parseFloat(s)) * 1000; }
+
+/* "<00:12.00>Hello <00:12.50>wor<00:12.80>ld <00:13.40>" -> array kata/suku kata */
+function parseEnhanced(s) {
+  const splitRe = /<(\d+):(\d+(?:\.\d+)?)>/;
+  if (!splitRe.test(s)) return null;
+  const parts = s.split(/<(\d+):(\d+(?:\.\d+)?)>/);
+  const segs = [];
+  for (let i = 1; i < parts.length; i += 3) segs.push({ t: lrcTime(parts[i], parts[i + 1]), text: parts[i + 2] });
+  if (parts[0].trim() && segs.length) segs[0].text = parts[0] + segs[0].text;
+  const words = [];
+  segs.forEach((sg, i) => {
+    const raw = sg.text, segEnd = segs[i + 1] ? segs[i + 1].t : null;
+    const last = words[words.length - 1];
+    if (!raw.trim()) {                       // timestamp kosong = akhir kata sebelumnya
+      if (last) { if (/\s/.test(raw)) last.space = true; }
+      return;
+    }
+    if (/^\s/.test(raw) && last) last.space = true;
+    const toks = raw.trim().split(/\s+/);
+    if (toks.length === 1) {
+      words.push({ text: toks[0], start: sg.t, end: segEnd, space: /\s$/.test(raw) });
+    } else {                                 // satu timestamp untuk beberapa kata -> bagi rata
+      const total = segEnd != null ? segEnd - sg.t : toks.length * 350;
+      const lenSum = toks.reduce((a, b) => a + b.length, 0);
+      let acc = sg.t;
+      toks.forEach((tk, j) => {
+        const d = total * tk.length / lenSum;
+        words.push({ text: tk, start: acc, end: acc + d, space: j < toks.length - 1 || /\s$/.test(raw) });
+        acc += d;
+      });
+    }
+  });
+  return words.length ? words : null;
+}
+
+function parseLRC(text) {
+  const entries = [];
+  let offset = 0;
+  for (const raw of text.split(/\r?\n/)) {
+    const off = raw.match(/^\s*\[offset:\s*([+-]?\d+)\s*\]/i);
+    if (off) { offset = parseInt(off[1], 10); continue; }
+    const stamps = []; let rest = raw, m;
+    while ((m = /^\s*\[(\d+):(\d+(?:[.:]\d+)?)\]/.exec(rest))) {
+      stamps.push(lrcTime(m[1], m[2].replace(':', '.')));
+      rest = rest.slice(m[0].length);
+    }
+    if (!stamps.length) continue;
+    const words = parseEnhanced(rest);
+    const textPlain = words ? words.map(w => w.text + (w.space ? ' ' : '')).join('').trim() : rest.trim();
+    for (const st of stamps) {
+      entries.push({
+        start: st, text: textPlain, blank: !textPlain,
+        words: words ? words.map(w => ({ ...w })) : null,
+      });
+    }
+  }
+  entries.sort((a, b) => a.start - b.start);
+  if (offset) for (const e of entries) {      // [offset:+500] = lirik 500ms lebih cepat
+    e.start -= offset;
+    if (e.words) e.words.forEach(w => { w.start -= offset; if (w.end != null) w.end -= offset; });
+  }
+  return entries;
+}
+
+function ttmlTime(s) {
+  if (!s) return null;
+  s = s.trim();
+  const m = s.match(/^([\d.]+)(h|m|s|ms)$/);
+  if (m) return parseFloat(m[1]) * { h: 3600000, m: 60000, s: 1000, ms: 1 }[m[2]];
+  const p = s.split(':').map(Number);
+  if (p.some(isNaN)) return null;
+  return p.reduce((a, x) => a * 60 + x, 0) * 1000;
+}
+
+const NS_TTM = 'http://www.w3.org/ns/ttml#metadata';
+function attr(el, name) { return el.getAttribute('ttm:' + name) || el.getAttributeNS(NS_TTM, name); }
+
+function parseTTML(text) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.querySelector('parsererror')) throw new Error('File TTML tidak valid');
+  const agents = [];
+  const entries = [];
+  for (const p of doc.getElementsByTagNameNS('*', 'p')) {
+    const agent = attr(p, 'agent');
+    if (agent && !agents.includes(agent) && agent !== 'v1000') agents.push(agent);
+    const words = [], bg = [];
+    const walk = (node, target) => {
+      for (const c of node.childNodes) {
+        if (c.nodeType === 3) {
+          const v = c.nodeValue, last = target[target.length - 1];
+          if (last && v.trim()) last.text += v.trim();
+          if (last && /\s/.test(v)) last.space = true;
+          continue;
+        }
+        if (c.nodeType !== 1) continue;
+        const role = attr(c, 'role');
+        if (role === 'x-bg') { walk(c, bg); continue; }
+        if (role === 'x-translation' || role === 'x-roman') continue;
+        const b = ttmlTime(c.getAttribute('begin'));
+        const timedChild = [...c.children].some(k => k.hasAttribute('begin'));
+        if (b != null && !timedChild) {
+          const t = c.textContent;
+          if (!t.trim()) continue;
+          if (/^\s/.test(t) && target.length) target[target.length - 1].space = true;
+          target.push({ text: t.trim(), start: b, end: ttmlTime(c.getAttribute('end')), space: /\s$/.test(t) });
+        } else walk(c, target);
+      }
+    };
+    walk(p, words);
+    const begin = ttmlTime(p.getAttribute('begin'));
+    const text = p.textContent.replace(/\s+/g, ' ').trim();
+    entries.push({
+      start: begin ?? (words[0] ? words[0].start : 0),
+      end: ttmlTime(p.getAttribute('end')),
+      text, blank: !text,
+      words: words.length ? words : null,
+      bg: bg.length ? bg : null,
+      opposite: agent ? agents.indexOf(agent) === 1 : false,
+    });
+  }
+  const timed = entries.some(e => e.start > 0 || e.words);
+  if (!timed) return entries.map(e => ({ ...e, static: true }));
+  return entries.sort((a, b) => a.start - b.start);
+}
+
+function splitWords(text) {
+  return text.split(/\s+/).filter(Boolean).map(t => ({ text: t, space: true, start: null, end: null }));
+}
+
+/* Perkiraan jumlah suku kata (kelompok huruf vokal), minimal 1 */
+function syllables(word) {
+  const m = word.toLowerCase().match(/[aeiouyàáâãäåèéêëìíîïòóôõöùúûüý]+/g);
+  return Math.max(1, m ? m.length : 1);
+}
+
+/*
+ * Estimasi waktu per kata untuk lirik yang hanya sinkron per baris.
+ * Lama baris dinyanyikan diperkirakan dari jumlah suku kata (±270 ms per suku kata), dibatasi
+ * oleh waktu sampai baris berikutnya, lalu dibagi ke tiap kata sesuai jumlah suku katanya.
+ * Mengisi w.start / w.end dan mengembalikan waktu selesai baris.
+ */
+const MS_PER_SYLLABLE = 270;
+function estimateWords(words, start, nextStart) {
+  const weights = words.map(w => syllables(w.text) + 0.35);
+  const total = weights.reduce((a, b) => a + b, 0);
+  const natural = total * MS_PER_SYLLABLE;
+  const avail = nextStart != null ? nextStart - start : Infinity;
+  // Jangan melewati baris berikutnya (sisakan jeda kecil), dan jangan terlalu terburu-buru
+  let dur = Math.min(natural * 1.2, avail - 120);
+  if (avail < natural) dur = Math.max(200, avail * 0.95);
+  dur = Math.max(dur, Math.min(400, avail));
+  let t = start;
+  words.forEach((w, i) => {
+    w.start = t;
+    t += dur * weights[i] / total;
+    w.end = t;
+  });
+  return start + dur;
+}
+
+/* entries mentah -> objek baris dengan tipe 'word' | 'line' | 'static' */
+function finalizeLines(entries) {
+  if (entries.length && entries[0].static) {
+    return entries.filter(e => !e.blank).map(e => ({ type: 'static', start: Infinity, words: splitWords(e.text) }));
+  }
+  const lines = [];
+  entries.forEach((e, i) => {
+    if (e.blank) return;
+    const next = entries[i + 1];
+    const nextStart = next ? next.start : null;
+    const isWord = !!(e.words && e.words.length);
+    const line = { type: isWord ? 'word' : 'line', start: e.start, words: isWord ? e.words : splitWords(e.text), bg: e.bg || null, opposite: !!e.opposite };
+    if (isWord) {
+      const fill = ws => {
+        ws.forEach((w, j) => { if (w.end == null) w.end = ws[j + 1] ? ws[j + 1].start : null; });
+        const last = ws[ws.length - 1];
+        if (last.end == null) {
+          const avg = ws.length > 1 ? (last.start - ws[0].start) / (ws.length - 1) : 500;
+          last.end = Math.min(nextStart ?? Infinity, last.start + Math.max(400, avg * 1.6));
+        }
+      };
+      fill(line.words);
+      if (line.bg) fill(line.bg);
+      const all = line.words.concat(line.bg || []);
+      line.start = Math.min(line.start, ...all.map(w => w.start));
+      line.natEnd = Math.max(...all.map(w => w.end), e.end ?? 0);
+    } else if (state.estimate && line.words.length) {
+      // Lirik hanya sinkron per baris -> perkirakan waktu tiap kata supaya tetap menyala per kata
+      line.natEnd = estimateWords(line.words, e.start, e.end ?? nextStart);
+      line.type = 'word';
+      line.estimated = true;
+    } else {
+      line.natEnd = e.end ?? nextStart ?? e.start + 5000;
+    }
+    lines.push(line);
+  });
+  return lines;
+}
+
+/* Sisipkan interlude dan tentukan kapan tiap baris berakhir */
+function buildItems(lines) {
+  if (!lines.length) return [];
+  if (lines[0].type === 'static') return lines.map(l => ({ kind: 'line', ...l, end: Infinity, natEnd: Infinity }));
+  const items = [];
+  if (lines[0].start >= GAP_INTERLUDE) items.push({ kind: 'interlude', start: 0, end: lines[0].start });
+  lines.forEach((l, i) => {
+    items.push({ kind: 'line', ...l });
+    const next = lines[i + 1];
+    if (next && next.start - l.natEnd >= GAP_INTERLUDE) items.push({ kind: 'interlude', start: l.natEnd, end: next.start });
+  });
+  items.forEach((it, i) => {
+    if (it.kind !== 'line') return;
+    const nx = items[i + 1];
+    it.end = nx ? nx.start : Math.max(it.natEnd, it.start + 1500);
+  });
+  return items;
+}
+
+function detectFormat(text) {
+  const t = text.trim();
+  if (/^<\?xml|<tt[\s>]/i.test(t)) return 'ttml';
+  if (/^\s*\[\d+:\d+/m.test(t)) return 'lrc';
+  return 'text';
+}
+
+function loadLyricsText(text, format) {
+  text = text || '';
+  state.lastLyrics = { text, format };   // untuk render ulang saat pengaturan estimasi diubah
+  format = format || detectFormat(text);
+  let entries = [];
+  try {
+    if (format === 'ttml') entries = parseTTML(text);
+    else if (format === 'lrc') entries = parseLRC(text);
+    else entries = text.split(/\r?\n/).map(l => ({ text: l.trim(), blank: !l.trim(), static: true }));
+  } catch (err) { toast(err.message); }
+  const lines = finalizeLines(entries);
+  state.items = buildItems(lines);
+  state.plain = lines.map(l => l.words.map(w => w.text + (w.space ? ' ' : '')).join('').trim()).join('\n');
+  renderLyrics();
+}
+
+/* =========================================================================
+   Render & animasi lirik
+   ========================================================================= */
+let activeKey = '', focusIdx = -1, freeUntil = 0;
+
+const LETTER_MIN_MS = 1000, LETTER_MAX_CHARS = 12;   // kata yang ditahan lama dianimasikan per huruf
+function appendWords(parent, words) {
+  const els = [];
+  let group = null;
+  words.forEach((w, i) => {
+    if (!group) { group = document.createElement('span'); group.className = 'word'; parent.appendChild(group); }
+    const s = document.createElement('span');
+    s.className = 'w';
+    const chars = [...w.text];
+    if (w.start != null && w.end - w.start >= LETTER_MIN_MS && chars.length > 1 && chars.length <= LETTER_MAX_CHARS) {
+      s.classList.add('letters');
+      s._letters = chars.map(ch => {
+        const l = document.createElement('span');
+        l.className = 'w';
+        l.textContent = ch;
+        s.appendChild(l);
+        return l;
+      });
+    } else s.textContent = w.text;
+    group.appendChild(s);
+    els.push(s);
+    if (w.space || i === words.length - 1) {
+      group = null;
+      if (w.space && i < words.length - 1) parent.appendChild(document.createTextNode(' '));
+    }
+  });
+  return els;
+}
+
+/* Ganti lagu: lirik lama memudar keluar, lirik baru masuk dari bawah */
+let lyricsFade = null;
+function fadeOutLyrics() {
+  if (lyricsFade) return;
+  const anim = lyricsFade = lyricsEl.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-in', fill: 'forwards' });
+  setTimeout(() => { if (lyricsFade === anim) fadeInLyrics(); }, 4000);   // pengaman kalau lirik baru tak kunjung datang
+}
+function fadeInLyrics() {
+  if (lyricsFade) { lyricsFade.cancel(); lyricsFade = null; }
+  lyricsEl.animate([{ opacity: 0, transform: 'translateY(24px)' }, { opacity: 1, transform: 'none' }],
+    { duration: 520, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+}
+
+function renderLyrics() {
+  lyricsEl.innerHTML = '';
+  activeKey = ''; focusIdx = -1;
+  settling.clear();
+  const items = state.items;
+  if (!items.length) {
+    showLyricsMessage('Lirik belum tersedia', state.mode === 'host'
+      ? 'Taruh file .lrc / .ttml bernama sama dengan file lagunya di folder yang sama.'
+      : 'Buka file .lrc / .ttml lewat ⚙, atau drag & drop ke sini.');
+    return;
+  }
+  const isStatic = items[0].type === 'static';
+  lyricsEl.classList.toggle('static', isStatic);
+  items.forEach(it => {
+    if (it.kind === 'interlude') {
+      const d = document.createElement('div');
+      d.className = 'interlude';
+      d.innerHTML = '<i class="dot"></i><i class="dot"></i><i class="dot"></i>';
+      it.el = d; it.dots = [...d.children];
+      lyricsEl.appendChild(d);
+      return;
+    }
+    const el = document.createElement('div');
+    el.className = 'line ' + (it.type === 'word' ? 'wordsync' : 'linesync') + (it.opposite ? ' opposite' : '');
+    it.wordEls = appendWords(el, it.words);
+    if (it.bg) {
+      const b = document.createElement('span');
+      b.className = 'bgv';
+      it.bgEls = appendWords(b, it.bg);
+      el.appendChild(b);
+    }
+    if (!isStatic) el.addEventListener('click', () => seekTo(Math.max(0, it.start - state.offset + 1)));
+    it.el = el;
+    lyricsEl.appendChild(el);
+  });
+  lyricsEl.scrollTop = 0;
+  scrollSpring.set(0, true); scrollActive = false;
+  fadeInLyrics();
+}
+
+function showLyricsMessage(title, sub) {
+  state.items = []; state.plain = '';
+  activeKey = ''; focusIdx = -1;
+  lyricsEl.classList.remove('static');
+  lyricsEl.innerHTML = '';
+  const d = document.createElement('div');
+  d.className = 'empty';
+  d.textContent = title;
+  if (sub) { const s = document.createElement('small'); s.textContent = sub; d.appendChild(s); }
+  lyricsEl.appendChild(d);
+  settling.clear();
+  fadeInLyrics();
+}
+
+/* =========================================================================
+   Animasi ala Spicy Lyrics: skala, naik-turun, dan glow per kata / huruf / titik interlude
+   digerakkan pegas. Angka-angkanya mengikuti pengaturan Spicy Lyrics; kodenya ditulis sendiri.
+   ========================================================================= */
+
+/* Pegas teredam (osilator harmonik). frequency dalam Hz, damping = rasio redaman (< 1 memantul). */
+class Spring {
+  constructor(value, frequency, damping, eps = 1e-3) {
+    this.x = value; this.v = 0; this.goal = value;
+    this.w = 2 * Math.PI * frequency; this.z = damping; this.eps = eps;
+  }
+  set(goal, instant = false) { this.goal = goal; if (instant) { this.x = goal; this.v = 0; } }
+  step(dt) {
+    for (let left = Math.min(dt, 0.1); left > 0; left -= 1 / 240) {   // langkah kecil agar stabil
+      const h = Math.min(left, 1 / 240);
+      this.v += (-this.w * this.w * (this.x - this.goal) - 2 * this.z * this.w * this.v) * h;
+      this.x += this.v * h;
+    }
+    return this.x;
+  }
+  get settled() { return Math.abs(this.x - this.goal) < this.eps && Math.abs(this.v) < this.eps * 10; }
+}
+
+/* Kurva keyframe [[waktu, nilai], ...] dengan transisi halus (smoothstep) antar titik */
+function curve(pts, t) {
+  if (t <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    if (t > pts[i][0]) continue;
+    const [t0, v0] = pts[i - 1], [t1, v1] = pts[i], u = (t - t0) / (t1 - t0);
+    return v0 + (v1 - v0) * u * u * (3 - 2 * u);
+  }
+  return pts[pts.length - 1][1];
+}
+const clamp01 = x => Math.min(1, Math.max(0, x));
+
+// Kata: progres 0 = belum dinyanyikan, 1 = selesai. Naik-turun dalam satuan ukuran huruf (em).
+const WORD_SCALE = [[0, .95], [.7, 1.0505], [1, 1]];
+const WORD_LIFT = [[0, .01], [.9, -1 / 60], [1, 0]];
+const WORD_GLOW = [[0, 0], [.15, 1], [.6, 1], [1, 0]];
+const LETTER_SCALE = [[0, .95], [.7, 1.175], [1, 1]];
+const LETTER_LIFT = [[0, .01], [.9, -1 / 56], [1, 0]];
+const DOT_SCALE = [[0, .75], [.7, 1.05], [1, 1]];
+const DOT_LIFT = [[0, 0], [.9, -.12], [1, 0]];
+const DOT_GLOW = [[0, 0], [.6, 1], [1, 1]];
+
+function setWord(el, p) {
+  if (el._p !== p) { el.style.setProperty('--p', p); el._p = p; }
+}
+const gradientPos = p => p < 0 ? -12 : p >= 1 ? 112 : Math.round((-12 + 124 * p) * 10) / 10;
+
+/* Gerakkan satu kata / huruf menuju keadaan progres p (< 0 = diam). true kalau sudah diam. */
+function driveWord(el, p, dt, letter) {
+  const a = el._a || (el._a = {
+    sc: letter ? LETTER_SCALE : WORD_SCALE, ly: letter ? LETTER_LIFT : WORD_LIFT,
+    s: new Spring(.95, .88, .64), y: new Spring(.01, 1.45, .4), g: new Spring(0, 1.18, .56),
+  });
+  const q = clamp01(p);
+  a.s.set(curve(a.sc, q)); a.y.set(curve(a.ly, q)); a.g.set(p < 0 ? 0 : curve(WORD_GLOW, q));
+  const s = a.s.step(dt), y = a.y.step(dt), g = Math.max(0, a.g.step(dt));
+  const tf = `translateY(${y.toFixed(4)}em) scale(${s.toFixed(4)})`;
+  if (el._tf !== tf) { el.style.transform = tf; el._tf = tf; }
+  const ts = g < .01 ? '' : `0 0 ${(4 + 2 * g).toFixed(1)}px rgba(255,255,255,${Math.min(g * .35, 1).toFixed(3)})`;
+  if (el._ts !== ts) { el.style.textShadow = ts; el._ts = ts; }
+  return a.s.settled && a.y.settled && a.g.settled;
+}
+
+/* Kata panjang: tiap huruf menyala bergiliran, dan bergerak selama ±2 huruf supaya gerakannya menyambung */
+function driveLetters(el, w, t, dt) {
+  const n = el._letters.length, P = (t - w.start) / (w.end - w.start);
+  el._letters.forEach((l, k) => {
+    setWord(l, gradientPos(t < w.start ? -1 : t >= w.end ? 2 : clamp01(P * n - k)));
+    driveWord(l, t < w.start ? -1 : t >= w.end ? 2 : clamp01((P * n - k) / 2), dt, true);
+  });
+}
+
+function updateWords(words, els, t, dt) {
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i], el = els[i];
+    if (el._letters) { driveLetters(el, w, t, dt); continue; }
+    const p = t < w.start ? -1 : t >= w.end ? 2 : (t - w.start) / (w.end - w.start);
+    setWord(el, gradientPos(p));
+    driveWord(el, p, dt, false);
+  }
+}
+
+/* Titik interlude: membesar, naik, lalu bercahaya bergiliran */
+function driveDot(el, p, dt) {
+  const a = el._a || (el._a = { s: new Spring(.75, .7, .6), y: new Spring(0, 1.25, .4), g: new Spring(0, 1, .5) });
+  const q = clamp01(p);
+  a.s.set(curve(DOT_SCALE, q)); a.y.set(curve(DOT_LIFT, q)); a.g.set(p < 0 ? 0 : curve(DOT_GLOW, q));
+  const s = a.s.step(dt), y = a.y.step(dt), g = clamp01(a.g.step(dt));
+  el.style.transform = `translateY(${y.toFixed(4)}em) scale(${s.toFixed(4)})`;
+  el.style.opacity = (.35 + .65 * g).toFixed(3);
+  el.style.boxShadow = g < .01 ? '' : `0 0 ${(.3 * g).toFixed(3)}em rgba(255,255,255,${(.5 * g).toFixed(3)})`;
+  return a.s.settled && a.y.settled && a.g.settled;
+}
+
+/* Baris yang baru selesai: kata / titiknya kembali pelan ke posisi diam. true kalau sudah diam. */
+function settleItem(it, dt) {
+  let done = true;
+  if (it.kind === 'interlude') { it.dots.forEach(d => { done = driveDot(d, -1, dt) && done; }); return done; }
+  if (it.type !== 'word') return true;
+  for (const el of [...it.wordEls, ...(it.bgEls || [])]) {
+    if (el._letters) el._letters.forEach(l => { done = driveWord(l, -1, dt, true) && done; });
+    else done = driveWord(el, -1, dt, false) && done;
+  }
+  return done;
+}
+
+function resetItem(it) {
+  if (it.kind === 'interlude') return;
+  for (const el of [...it.wordEls, ...(it.bgEls || [])]) {
+    setWord(el, -12);
+    if (el._letters) el._letters.forEach(l => setWord(l, -12));
+  }
+}
+
+function activateItem(it) {
+  if (it.kind === 'line' && it.type === 'line') for (const el of it.wordEls) setWord(el, 112);
+}
+
+// Blur baris tak aktif seperti Spicy Lyrics: 1.25 px per baris jarak, maksimal ±6.8 px
+const BLUR_PER_LINE = 1.25, BLUR_MAX = BLUR_PER_LINE * 5.465;
+function applyDepth(focus) {
+  state.items.forEach((it, i) => {
+    const d = Math.abs(i - focus);
+    it.el.style.setProperty('--blur', (state.blur ? Math.min(d * BLUR_PER_LINE, BLUR_MAX) : 0) + 'px');
+    it.el.style.setProperty('--op', d === 0 ? 1 : Math.max(.4, 1 - d * .11));
+  });
+}
+
+/* Scroll ke baris aktif memakai pegas (bukan smooth scroll bawaan browser) */
+const scrollSpring = new Spring(0, 1.1, .95, .5);
+let scrollActive = false;
+function scrollToItem(i, smooth = true) {
+  const it = state.items[i];
+  if (!it) return;
+  const max = lyricsEl.scrollHeight - lyricsEl.clientHeight;
+  const top = Math.max(0, Math.min(max, it.el.offsetTop - lyricsEl.clientHeight * 0.38));
+  if (!smooth) { scrollSpring.set(top, true); lyricsEl.scrollTop = top; scrollActive = false; return; }
+  if (!scrollActive) { scrollSpring.x = lyricsEl.scrollTop; scrollSpring.v = 0; }
+  scrollSpring.set(top);
+  scrollActive = true;
+}
+function stepScroll(dt) {
+  if (!scrollActive) return;
+  if (isFree()) { scrollActive = false; return; }   // pengguna sedang scroll sendiri
+  lyricsEl.scrollTop = scrollSpring.step(dt);
+  if (scrollSpring.settled) scrollActive = false;
+}
+
+const isFree = () => performance.now() < freeUntil;
+['wheel', 'touchmove', 'keydown'].forEach(ev => lyricsEl.addEventListener(ev, () => {
+  freeUntil = performance.now() + 3500;
+  lyricsEl.classList.add('free');
+}, { passive: true }));
+
+const settling = new Set();   // baris yang baru selesai, katanya masih kembali ke posisi diam
+function updateLyrics(t, dt) {
+  const items = state.items;
+  if (!items.length || items[0].type === 'static') return;
+
+  let lastStarted = -1;
+  const active = [];
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (it.start > t) break;
+    lastStarted = i;
+    const end = it.kind === 'line' ? Math.max(it.end, it.natEnd) : it.end;
+    if (t < end) active.push(i);
+  }
+
+  const key = active.join(',');
+  if (key !== activeKey) {
+    const prev = new Set(activeKey ? activeKey.split(',').map(Number) : []);
+    const now = new Set(active);
+    prev.forEach(i => { if (!now.has(i) && items[i]) { items[i].el.classList.remove('active'); resetItem(items[i]); settling.add(items[i]); } });
+    now.forEach(i => { if (!prev.has(i)) { items[i].el.classList.add('active'); activateItem(items[i]); settling.delete(items[i]); } });
+    activeKey = key;
+  }
+
+  const focus = active.length ? active[active.length - 1] : Math.max(lastStarted, 0);
+  if (focus !== focusIdx) {
+    const jump = focusIdx < 0 || Math.abs(focus - focusIdx) > 3;
+    focusIdx = focus;
+    applyDepth(focus);
+    if (!isFree()) scrollToItem(focus, !jump);
+  }
+  if (lyricsEl.classList.contains('free') && !isFree()) {
+    lyricsEl.classList.remove('free');
+    scrollToItem(focusIdx);
+  }
+
+  for (const i of active) {
+    const it = items[i];
+    if (it.kind === 'interlude') {
+      const pr = (t - it.start) / (it.end - it.start);
+      it.dots.forEach((d, k) => driveDot(d, pr * 3 - k, dt));
+    } else if (it.type === 'word') {
+      updateWords(it.words, it.wordEls, t, dt);
+      if (it.bg) updateWords(it.bg, it.bgEls, t, dt);
+    }
+  }
+  for (const it of settling) if (settleItem(it, dt)) settling.delete(it);
+}
+
+/* =========================================================================
+   UI pemutar
+   ========================================================================= */
+const fmt = ms => {
+  if (!isFinite(ms) || ms < 0) ms = 0;
+  const s = Math.floor(ms / 1000);
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+};
+let lastSec = -1, seeking = null;
+
+function updateProgress(raw) {
+  const dur = state.duration;
+  const shown = seeking != null ? seeking : raw;
+  $('#seek .fill').style.width = (dur ? Math.min(100, shown / dur * 100) : 0) + '%';
+  const sec = Math.floor(shown / 1000);
+  if (sec !== lastSec) { lastSec = sec; $('#tCur').textContent = fmt(shown); $('#tDur').textContent = fmt(dur); }
+}
+
+function setPlaying(p) {
+  state.playing = p;
+  $('#play').innerHTML = ICONS[p ? 'pause' : 'play'];
+  if (kawarp) kawarp.animationSpeed = p ? KAWARP_PLAYING_SPEED : KAWARP_PAUSED_SPEED;
+}
+
+function refreshToggles() {
+  $('#like').classList.toggle('on', state.liked);
+  $('#shuffle').classList.toggle('on', state.shuffle);
+  $('#repeat').classList.toggle('on', state.repeat);
+  $('#vol .fill').style.width = (state.muted ? 0 : state.volume * 100) + '%';
+  $('#mute').innerHTML = ICONS[state.muted || state.volume === 0 ? 'mute' : 'vol'];
+}
+
+/* Teks berganti dengan crossfade (keluar ke atas, masuk dari bawah) */
+function crossfadeText(el, text) {
+  el._want = text;
+  if (el._busy) return;
+  if (el.textContent === text) return;
+  el._busy = true;
+  el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-6px)' }], { duration: 160, easing: 'ease-in' })
+    .finished.then(() => {
+      el.textContent = el._want;
+      el._busy = false;
+      el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 340, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+    });
+}
+
+let trackKey = null;
+function setTrack(t) {
+  const key = (t.title || '') + '\n' + (t.artist || '');
+  if (key !== trackKey) {
+    if (trackKey !== null) fadeOutLyrics();   // lagu berganti (bukan sekadar info tag diperbarui)
+    trackKey = key;
+  }
+  crossfadeText($('#title'), t.title || 'Tanpa judul');
+  crossfadeText($('#artist'), t.artist || '');
+  document.title = (t.title || 'AIMP Lyrics') + (t.artist ? ' — ' + t.artist : '');
+  if (t.duration) state.duration = t.duration;
+  if (t.cover) setCover(t.cover);
+  lastSec = -1;
+}
+
+let currentCover = null;
+/* Cover besar berganti: memudar + blur keluar, lalu masuk lagi dengan gambar baru */
+let artBusy = false;
+function crossfadeArt() {
+  if (artBusy) return;   // gambar yang dipasang nanti selalu currentCover terbaru
+  artBusy = true;
+  const base = getComputedStyle(artEl).opacity;
+  artEl.animate([{ opacity: base, filter: 'blur(0px)' }, { opacity: 0, filter: 'blur(14px)' }], { duration: 260, easing: 'ease-in' })
+    .finished.then(() => {
+      artEl.style.backgroundImage = `url("${currentCover}")`;
+      artBusy = false;
+      artEl.animate([{ opacity: 0, filter: 'blur(14px)' }, { opacity: base, filter: 'blur(0px)' }], { duration: 700, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+    });
+}
+function setCover(url) {
+  if (!url || url === currentCover) return;   // hindari crossfade ulang untuk cover yang sama
+  const first = !currentCover;
+  currentCover = url;
+  if (first) artEl.style.backgroundImage = `url("${url}")`;
+  else crossfadeArt();
+  if (kawarp) { kawarp.loadImage(url).catch(() => {}); return; }
+  const set = document.createElement('div');
+  set.className = 'bg-set';
+  set.innerHTML = '<div class="bg-blob b1"></div><div class="bg-blob b2"></div><div class="bg-blob b3"></div>';
+  set.querySelectorAll('.bg-blob').forEach(b => b.style.backgroundImage = `url("${url}")`);
+  const old = [...bgEl.querySelectorAll('.bg-set')];
+  bgEl.insertBefore(set, bgEl.querySelector('.bg-shade'));
+  requestAnimationFrame(() => requestAnimationFrame(() => set.classList.add('show')));
+  setTimeout(() => old.forEach(o => o.remove()), 1500);
+}
+
+/*
+ * Background bergerak ala Spicy Lyrics: Kawarp (cover di-blur lalu dilenturkan seperti cairan),
+ * dengan pengaturan yang sama seperti di Spicy Lyrics. Kecepatan 1 saat diputar, 0.1 saat jeda.
+ * Kalau modul / WebGL tidak tersedia (mis. halaman dibuka lewat file://), blob CSS tetap dipakai.
+ */
+const KAWARP_PLAYING_SPEED = 1, KAWARP_PAUSED_SPEED = 0.1;
+let kawarp = null;
+import('./vendor/kawarp.js').then(({ default: Kawarp }) => {
+  const canvas = $('#bgCanvas');
+  const k = new Kawarp(canvas, {
+    warpIntensity: 1, blurPasses: 8, saturation: 1.5, dithering: 0.008,
+    transitionDuration: 1000, tintIntensity: 0, scale: 1,
+    animationSpeed: state.playing ? KAWARP_PLAYING_SPEED : KAWARP_PAUSED_SPEED,
+  });
+  // Kawarp tidak mengatur ukuran canvas sendiri. Setengah resolusi cukup karena hasilnya blur.
+  const fit = () => {
+    canvas.width = Math.max(1, Math.round(canvas.clientWidth / 2));
+    canvas.height = Math.max(1, Math.round(canvas.clientHeight / 2));
+    k.resize();
+  };
+  window.addEventListener('resize', fit);
+  fit();
+  kawarp = k;
+  if (currentCover) k.loadImage(currentCover).catch(() => {});
+  k.start();
+  canvas.classList.add('on');
+  setTimeout(() => bgEl.querySelectorAll('.bg-set').forEach(o => o.remove()), 1200);
+}).catch(err => console.warn('Kawarp tidak tersedia, pakai background CSS:', err));
+
+function setQueue(items, source) {
+  state.queue = items;
+  $('#qSub').textContent = source ? `Next from ${source}` : 'Next';
+  const list = $('#qList');
+  list.innerHTML = '';
+  if (!items.length) { list.innerHTML = '<div class="q-artist">Antrean kosong.</div>'; return; }
+  items.forEach((q, i) => {
+    const row = document.createElement('div');
+    row.className = 'q-row';
+    row.innerHTML = `
+      <div class="q-cover"></div>
+      <div class="q-text"><div class="q-title"></div><div class="q-artist"></div></div>
+      <div><div class="q-dur"></div><div class="q-actions">
+        <button data-a="like" title="Suka">${ICONS.heart}</button>
+        <button data-a="remove" title="Lewati lagu ini">${ICONS.x}</button>
+      </div></div>`;
+    if (q.cover) row.querySelector('.q-cover').style.backgroundImage = `url("${q.cover}")`;
+    row.querySelector('.q-title').textContent = q.title || '';
+    row.querySelector('.q-artist').textContent = q.artist || '';
+    row.querySelector('.q-dur').textContent = q.duration ? fmt(q.duration) : '';
+    row.addEventListener('click', e => {
+      const a = e.target.closest('[data-a]');
+      if (a && a.dataset.a === 'remove') { e.stopPropagation(); cmd('removeIndex', { index: i }); return; }
+      if (a && a.dataset.a === 'like') { e.stopPropagation(); a.querySelector('path').setAttribute('fill', a.querySelector('path').getAttribute('fill') === '#fff' ? 'none' : '#fff'); return; }
+      cmd('playIndex', { index: i });
+    });
+    list.appendChild(row);
+  });
+}
+
+/* =========================================================================
+   Perintah: ke AIMP (mode host) atau dijalankan lokal (demo/audio)
+   ========================================================================= */
+function cmd(name, arg = {}) {
+  if (state.mode === 'host') {
+    window.chrome.webview.postMessage({ cmd: name, ...arg });
+    // update optimis supaya UI terasa responsif
+    if (name === 'toggle') { clock.set(clock.get(), !clock.playing); setPlaying(clock.playing); }
+    if (name === 'seek') clock.set(arg.ms);
+    if (name === 'like') state.liked = !state.liked;
+    if (name === 'shuffle') state.shuffle = !state.shuffle;
+    if (name === 'repeat') state.repeat = !state.repeat;
+    if (name === 'volume') { state.volume = arg.value; state.muted = false; }
+    if (name === 'mute') state.muted = !state.muted;
+    refreshToggles();
+    return;
+  }
+  switch (name) {
+    case 'toggle':
+      if (state.mode === 'audio') { audio.paused ? audio.play() : audio.pause(); }
+      else { clock.set(clock.get(), !clock.playing); setPlaying(clock.playing); }
+      break;
+    case 'seek':
+      if (state.mode === 'audio') audio.currentTime = arg.ms / 1000; else clock.set(arg.ms);
+      break;
+    case 'prev': cmd('seek', { ms: 0 }); break;
+    case 'next':
+      if (state.mode === 'demo' && state.queue.length) cmd('playIndex', { index: 0 });
+      else toast('Di AIMP, tombol ini akan lanjut ke lagu berikutnya');
+      break;
+    case 'playIndex':
+      if (state.mode === 'demo') {
+        const q = state.queue[arg.index];
+        const rest = state.queue.filter((_, i) => i !== arg.index);
+        rest.push({ title: $('#title').textContent, artist: $('#artist').textContent, cover: demo.currentCover, duration: state.duration });
+        demo.currentCover = q.cover;
+        setTrack({ title: q.title, artist: q.artist, cover: q.cover });
+        setQueue(rest, 'Demo Playlist');
+        cmd('seek', { ms: 0 });
+        toast('Mode demo: lirik contoh tetap sama');
+      } else toast('Di AIMP, ini akan memutar lagu tersebut');
+      break;
+    case 'removeIndex':
+      setQueue(state.queue.filter((_, i) => i !== arg.index), $('#qSub').textContent.replace(/^Next from /, ''));
+      break;
+    case 'volume': state.volume = arg.value; audio.volume = state.muted ? 0 : arg.value; refreshToggles(); break;
+    case 'like': state.liked = !state.liked; refreshToggles(); break;
+    case 'shuffle': state.shuffle = !state.shuffle; refreshToggles(); break;
+    case 'repeat': state.repeat = !state.repeat; audio.loop = state.repeat; refreshToggles(); break;
+    case 'close': toast('Di AIMP, tombol ini menutup jendela lirik'); break;
+  }
+}
+function seekTo(ms) { cmd('seek', { ms }); }
+
+/* Pesan dari plugin AIMP */
+const generatedCovers = {};
+function onHostMessage(msg) {
+  if (typeof msg === 'string') { try { msg = JSON.parse(msg); } catch { return; } }
+  if (!msg || !msg.type) return;
+  switch (msg.type) {
+    case 'track': {
+      let cover = msg.cover;
+      if (!cover) {   // lagu tanpa cover -> buat gradien yang konsisten per judul
+        const key = (msg.title || '') + (msg.artist || '');
+        let h = 0; for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+        const base = h % 360;
+        cover = generatedCovers[key] || (generatedCovers[key] = makeCover([base, (base + 50) % 360, (base + 300) % 360], (h % 97) + 1));
+      }
+      setTrack({ ...msg, cover });
+      if (plVisible()) requestPlaylist();   // pindahkan penanda lagu yang sedang diputar
+      break;
+    }
+    case 'position': {
+      if (msg.duration) state.duration = msg.duration;
+      const playing = !!msg.playing;
+      // Hanya sinkron ulang kalau melenceng > 150 ms / status berubah,
+      // supaya animasi tidak "tersendat" tiap kali update datang.
+      if (playing !== clock.playing || Math.abs(clock.get() - msg.ms) > 150) clock.set(msg.ms, playing);
+      if (state.playing !== playing) setPlaying(playing);
+      break;
+    }
+    case 'lyrics':
+      if (msg.loading) showLyricsMessage('Mencari lirik…', '');
+      else if (msg.instrumental) showLyricsMessage('♪ Instrumental', '');
+      else loadLyricsText(msg.text, msg.format);
+      break;
+    case 'queue':    setQueue(msg.items || [], msg.source); if (plVisible()) requestPlaylist(); break;
+    case 'playlist': setPlaylist(msg); break;
+    case 'covers':   setCovers(msg.items || []); break;
+    case 'state':
+      for (const k of ['liked', 'shuffle', 'repeat', 'volume', 'muted']) if (k in msg) state[k] = msg[k];
+      refreshToggles();
+      break;
+  }
+}
+window.LyricsView = { receive: onHostMessage, loadLyricsText, setTrack, setQueue };
+
+/* =========================================================================
+   Mode audio lokal: file picker / drag-drop + pembaca tag ID3 (MP3)
+   ========================================================================= */
+audio.addEventListener('loadedmetadata', () => { state.duration = audio.duration * 1000; lastSec = -1; });
+audio.addEventListener('play', () => setPlaying(true));
+audio.addEventListener('pause', () => setPlaying(false));
+
+function decodeText(bytes, enc) {
+  const label = ['latin1', 'utf-16', 'utf-16be', 'utf-8'][enc] || 'latin1';
+  return new TextDecoder(label).decode(bytes).replace(/\0+$/g, '').replace(/^﻿/, '');
+}
+function findNull(u8, from, enc) {
+  if (enc === 1 || enc === 2) {
+    for (let i = from; i + 1 < u8.length; i += 2) if (u8[i] === 0 && u8[i + 1] === 0) return i;
+  } else {
+    for (let i = from; i < u8.length; i++) if (u8[i] === 0) return i;
+  }
+  return u8.length;
+}
+async function readID3(file) {
+  const head = new DataView(await file.slice(0, 10).arrayBuffer());
+  if (head.byteLength < 10 || String.fromCharCode(head.getUint8(0), head.getUint8(1), head.getUint8(2)) !== 'ID3') return {};
+  const ver = head.getUint8(3);
+  if (ver < 3) return {};
+  const syncsafe = (v, o) => (v.getUint8(o) << 21) | (v.getUint8(o + 1) << 14) | (v.getUint8(o + 2) << 7) | v.getUint8(o + 3);
+  const size = syncsafe(head, 6);
+  const buf = await file.slice(0, size + 10).arrayBuffer();
+  const v = new DataView(buf), u8 = new Uint8Array(buf);
+  let p = 10;
+  if (head.getUint8(5) & 0x40) p += ver === 4 ? syncsafe(v, 10) : v.getUint32(10) + 4;
+  const out = {};
+  while (p + 10 <= size + 10) {
+    const id = String.fromCharCode(u8[p], u8[p + 1], u8[p + 2], u8[p + 3]);
+    if (!/^[A-Z0-9]{4}$/.test(id)) break;
+    const fsize = ver === 4 ? syncsafe(v, p + 4) : v.getUint32(p + 4);
+    const f = u8.subarray(p + 10, p + 10 + fsize);
+    const enc = f[0];
+    if (id === 'TIT2') out.title = decodeText(f.subarray(1), enc);
+    else if (id === 'TPE1') out.artist = decodeText(f.subarray(1), enc);
+    else if (id === 'APIC' && !out.cover) {
+      const mimeEnd = findNull(f, 1, 0);
+      const mime = decodeText(f.subarray(1, mimeEnd), 0) || 'image/jpeg';
+      const descEnd = findNull(f, mimeEnd + 2, enc);
+      const start = descEnd + (enc === 1 || enc === 2 ? 2 : 1);
+      out.cover = URL.createObjectURL(new Blob([f.subarray(start)], { type: mime.includes('/') ? mime : 'image/' + mime.toLowerCase() }));
+    } else if (id === 'USLT' && !out.lyrics) {
+      const descEnd = findNull(f, 4, enc);
+      out.lyrics = decodeText(f.subarray(descEnd + (enc === 1 || enc === 2 ? 2 : 1)), enc);
+    }
+    p += 10 + fsize;
+  }
+  return out;
+}
+
+async function loadFiles(files) {
+  let audioFile, lyricFile, coverFile;
+  for (const f of files) {
+    const n = f.name.toLowerCase();
+    if (/\.(lrc|elrc|ttml|xml|txt)$/.test(n)) lyricFile = f;
+    else if (f.type.startsWith('image/') || /\.(jpe?g|png|webp)$/.test(n)) coverFile = f;
+    else if (f.type.startsWith('audio/') || /\.(mp3|flac|m4a|ogg|opus|wav|aac)$/.test(n)) audioFile = f;
+  }
+  if (!audioFile && !lyricFile && !coverFile) { toast('Format file tidak dikenali'); return; }
+  if (audioFile) {
+    setMode('audio');
+    audio.src = URL.createObjectURL(audioFile);
+    const base = audioFile.name.replace(/\.[^.]+$/, '');
+    const [a, t] = base.includes(' - ') ? base.split(' - ', 2) : ['', base];
+    let tags = {};
+    try { tags = await readID3(audioFile); } catch (e) { console.warn(e); }
+    setTrack({ title: tags.title || t, artist: tags.artist || a, cover: tags.cover });
+    if (!tags.cover && !coverFile) setCover(makeCover([210, 260, 320], 7));
+    if (!lyricFile) loadLyricsText(tags.lyrics || '');
+    audio.play().catch(() => {});
+  }
+  if (lyricFile) { loadLyricsText(await lyricFile.text(), /\.(ttml|xml)$/i.test(lyricFile.name) ? 'ttml' : undefined); toast('Lirik dimuat: ' + lyricFile.name); }
+  if (coverFile) setCover(URL.createObjectURL(coverFile));
+}
+
+function setMode(m) {
+  state.mode = m;
+  $('#modeBadge').textContent = m;
+  if (m !== 'audio') audio.pause();
+  if (m === 'audio') clock.playing = false;
+}
+
+/* =========================================================================
+   Mode demo: cover & lirik contoh dibuat lewat kode (lirik orisinal)
+   ========================================================================= */
+function makeCover(hues, seed, size = 512) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const g = c.getContext('2d');
+  let s = seed; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  const lg = g.createLinearGradient(0, 0, size, size);
+  lg.addColorStop(0, `hsl(${hues[0]} 70% 35%)`); lg.addColorStop(1, `hsl(${hues[1]} 75% 22%)`);
+  g.fillStyle = lg; g.fillRect(0, 0, size, size);
+  for (let i = 0; i < 7; i++) {
+    const r = size * (.12 + rnd() * .35), x = rnd() * size, y = rnd() * size;
+    const rg = g.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, `hsla(${hues[i % hues.length]} 85% ${45 + rnd() * 25}% / .9)`); rg.addColorStop(1, 'transparent');
+    g.fillStyle = rg; g.fillRect(0, 0, size, size);
+  }
+  g.fillStyle = 'rgba(0,0,0,.35)';
+  g.beginPath(); g.ellipse(size * .42, size * .5, size * .13, size * .16, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(size * .42, size * 1.0, size * .3, size * .36, 0, 0, Math.PI * 2); g.fill();
+  return c.toDataURL('image/jpeg', .85);
+}
+
+function makeDemoLRC() {
+  // "|" = batas suku kata (contoh highlight per suku kata), null = interlude
+  const L = [
+    'Lampu kota mulai me|nya|la', 'Aku berjalan tanpa arah', 'Menghitung langkah satu per satu', 'Menunggu kabar dari|mu',
+    null,
+    'And every night I tell my|self', "That I'll be fine without you here", 'Tapi hatiku tetap ber|ta|nya', 'Di mana kamu malam ini', 'Oh, di mana ka|mu',
+    null,
+    'Lampu kota tetap menyala', 'Walau tak ada yang menunggu', "I'll keep walking till the morning", 'Till the morning co|o|omes',
+  ];
+  const f = ms => { const m = Math.floor(ms / 60000); return String(m).padStart(2, '0') + ':' + ((ms - m * 60000) / 1000).toFixed(2).padStart(5, '0'); };
+  const out = ['[ti:Lampu Kota (Demo)]', '[ar:Contoh Artis]'];
+  let t = 6500;
+  for (const line of L) {
+    if (line === null) { t += 6500; continue; }
+    const words = line.split(' ');
+    const sylls = [];
+    words.forEach((w, wi) => w.split('|').forEach((sy, si, arr) => sylls.push({ text: sy, space: si === arr.length - 1 && wi < words.length - 1 })));
+    const weights = sylls.map(s => s.text.length + 1.5), sum = weights.reduce((a, b) => a + b, 0);
+    const dur = Math.max(1900, sum * 100) + (line.endsWith('omes') ? 1600 : 0);
+    let s = `[${f(t)}]`, acc = t;
+    sylls.forEach((sy, j) => { s += `<${f(acc)}>${sy.text}${sy.space ? ' ' : ''}`; acc += dur * weights[j] / sum; });
+    s += `<${f(acc)}>`;
+    out.push(s);
+    t = acc + 700;
+  }
+  return { text: out.join('\n'), duration: t + 4000 };
+}
+
+const demo = { currentCover: null };
+function startDemo() {
+  setMode('demo');
+  const d = makeDemoLRC();
+  demo.lrc = d.text;
+  demo.currentCover = makeCover([215, 250, 195, 30], 3);
+  state.duration = d.duration;
+  setTrack({ title: 'Lampu Kota (Demo)', artist: 'Contoh Artis', cover: demo.currentCover, duration: d.duration });
+  loadLyricsText(d.text);
+  const Q = [
+    ['Senja di Dago', 'Rana Wibisono', 221000, [20, 340]], ['Paper Planes at 2AM', 'The Quiet Hours', 192000, [200, 260]],
+    ['Jalan Pulang', 'Sekar Ayu', 245000, [140, 90]], ['Neon Tides', 'Mira Lake', 178000, [290, 320]],
+    ['Kopi Terakhir', 'Bara & Senandung', 207000, [25, 45]], ['Static Hearts', 'Northbound', 230000, [0, 330]],
+    ['Di Antara Hari', 'Laras', 252000, [170, 210]], ['Slow Motion Summer', 'Juniper Coast', 165000, [45, 190]],
+  ];
+  setQueue(Q.map(([title, artist, duration, h], i) => ({ title, artist, duration, cover: makeCover(h, i + 11, 128) })), 'Demo Playlist');
+  clock.set(0, true);
+  setPlaying(true);
+}
+
+/* =========================================================================
+   Event UI
+   ========================================================================= */
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+function bindSlider(el, onChange, onCommit) {
+  const ratio = e => { const r = el.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); };
+  el.addEventListener('pointerdown', e => {
+    el.setPointerCapture(e.pointerId); onChange(ratio(e));
+    const move = ev => onChange(ratio(ev));
+    const up = ev => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); onCommit(ratio(ev)); };
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
+  });
+}
+bindSlider($('#seek'), r => { seeking = r * state.duration; lastSec = -1; }, r => { seeking = null; seekTo(r * state.duration); });
+bindSlider($('#vol'), r => { state.muted = false; state.volume = r; refreshToggles(); if (state.mode === 'audio') audio.volume = r; }, r => cmd('volume', { value: r }));
+
+$('#play').onclick = () => cmd('toggle');
+$('#prev').onclick = () => cmd('prev');
+$('#next').onclick = () => cmd('next');
+$('#like').onclick = () => cmd('like');
+$('#shuffle').onclick = () => cmd('shuffle');
+$('#repeat').onclick = () => cmd('repeat');
+// Mute tidak mengubah state.volume, supaya unmute kembali ke volume sebelumnya.
+// Di AIMP memakai mute bawaan player (volume AIMP tidak disentuh).
+$('#mute').onclick = () => {
+  if (state.mode === 'host') { cmd('mute'); return; }
+  state.muted = !state.muted;
+  if (!state.muted && !state.volume) state.volume = .8;
+  audio.volume = state.muted ? 0 : state.volume;
+  refreshToggles();
+};
+
+/* =========================================================================
+   Tab Playlist: semua lagu di playlist AIMP yang sedang diputar, bisa disaring
+   ke album / folder lagu yang sedang diputar. Cover dimuat bertahap per baris yang terlihat.
+   ========================================================================= */
+const pl = { tab: 'next', scope: 'playlist', items: [], current: -1, source: '', covers: {}, requested: new Set(), pending: new Set(), timer: 0 };
+const plVisible = () => $('#right').classList.contains('show-queue') && pl.tab === 'pl';
+const plNorm = s => (s || '').trim().toLowerCase();
+
+function requestPlaylist() {
+  if (state.mode === 'host') window.chrome.webview.postMessage({ cmd: 'getPlaylist' });
+  else if (!pl.items.length) $('#plList').innerHTML = '<div class="q-artist">Hanya tersedia saat dibuka dari AIMP.</div>';
+}
+
+function setQueueTab(tab) {
+  pl.tab = tab;
+  document.querySelectorAll('.q-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  $('#tabNext').hidden = tab !== 'next';
+  $('#tabPl').hidden = tab !== 'pl';
+  if (tab === 'pl') requestPlaylist();
+}
+document.querySelectorAll('.q-tabs button').forEach(b => b.onclick = () => setQueueTab(b.dataset.tab));
+document.querySelectorAll('.q-chips button').forEach(b => b.onclick = () => {
+  pl.scope = b.dataset.scope;
+  document.querySelectorAll('.q-chips button').forEach(x => x.classList.toggle('on', x === b));
+  renderPlaylist(true);
+});
+
+function setPlaylist(msg) {
+  const changedCurrent = msg.current !== pl.current;
+  pl.items = msg.items || [];
+  pl.current = msg.current;
+  pl.source = msg.source || '';
+  renderPlaylist(changedCurrent || !$('#plList').children.length);
+}
+
+function renderPlaylist(scrollToCurrent) {
+  const cur = pl.items[pl.current];
+  let shown = pl.items.map((t, i) => ({ t, i }));
+  let title = pl.source || 'Playlist', empty = 'Playlist kosong.';
+  if (pl.scope === 'album') {
+    title = cur && cur.album ? cur.album : 'Album';
+    empty = 'Lagu yang sedang diputar tidak punya tag album.';
+    shown = cur && plNorm(cur.album) ? shown.filter(x => plNorm(x.t.album) === plNorm(cur.album)) : [];
+  } else if (pl.scope === 'folder') {
+    title = cur && cur.folder ? cur.folder.split(/[\\/]/).pop() : 'Folder';
+    empty = 'Lagu yang sedang diputar bukan file lokal.';
+    shown = cur && cur.folder ? shown.filter(x => plNorm(x.t.folder) === plNorm(cur.folder)) : [];
+  }
+  const min = Math.round(shown.reduce((s, x) => s + (x.t.duration || 0), 0) / 60000);
+  const total = min >= 60 ? `${Math.floor(min / 60)} j ${min % 60} m` : `${min} m`;
+  $('#plSub').textContent = shown.length ? `${title} · ${shown.length} lagu · ${total}` : title;
+
+  const list = $('#plList');
+  list.innerHTML = '';
+  coverObserver.disconnect();
+  if (!shown.length) { list.innerHTML = `<div class="q-artist">${empty}</div>`; return; }
+  let currentRow = null;
+  shown.forEach(({ t, i }, k) => {
+    const row = document.createElement('div');
+    row.className = 'q-row pl' + (i === pl.current ? ' current' : '');
+    row.innerHTML = '<div class="q-num"></div><div class="q-cover"></div><div class="q-text"><div class="q-title"></div><div class="q-artist"></div></div><div class="q-dur"></div>';
+    row.querySelector('.q-num').textContent = k + 1;
+    row.querySelector('.q-title').textContent = t.title || '';
+    row.querySelector('.q-artist').textContent = t.artist || '';
+    row.querySelector('.q-dur').textContent = t.duration ? fmt(t.duration) : '';
+    const cover = row.querySelector('.q-cover');
+    cover.dataset.file = t.file || '';
+    if (pl.covers[t.file]) cover.style.backgroundImage = `url("${pl.covers[t.file]}")`;
+    else if (t.file) coverObserver.observe(cover);
+    row.addEventListener('click', () => cmd('playTrack', { index: i }));
+    if (i === pl.current) currentRow = row;
+    list.appendChild(row);
+  });
+  if (scrollToCurrent && currentRow) currentRow.scrollIntoView({ block: 'center' });
+}
+
+// Minta cover hanya untuk baris yang terlihat, dikumpulkan sebentar supaya jadi satu permintaan
+const coverObserver = new IntersectionObserver(entries => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    coverObserver.unobserve(e.target);
+    const f = e.target.dataset.file;
+    if (f && !pl.requested.has(f)) { pl.requested.add(f); pl.pending.add(f); }
+  }
+  if (!pl.pending.size || pl.timer) return;
+  pl.timer = setTimeout(() => {
+    pl.timer = 0;
+    const files = [...pl.pending]; pl.pending.clear();
+    if (state.mode === 'host') window.chrome.webview.postMessage({ cmd: 'covers', files });
+  }, 120);
+}, { root: $('#queue'), rootMargin: '200px 0px' });
+
+function setCovers(items) {
+  for (const { file, cover } of items) {
+    pl.covers[file] = cover || '';
+    if (!cover) continue;
+    document.querySelectorAll('#plList .q-cover').forEach(el => {
+      if (el.dataset.file === file) el.style.backgroundImage = `url("${cover}")`;
+    });
+  }
+}
+
+function showView(v) {
+  if (v === 'queue' && pl.tab === 'pl') requestPlaylist();
+  $('#right').classList.toggle('show-queue', v === 'queue');
+  $('#vLyrics').classList.toggle('on', v !== 'queue');
+  $('#vQueue').classList.toggle('on', v === 'queue');
+  $('#btnQueue').classList.toggle('on', v === 'queue');
+  if (v !== 'queue') requestAnimationFrame(() => scrollToItem(focusIdx, false));
+}
+$('#vLyrics').onclick = () => showView('lyrics');
+$('#vQueue').onclick = () => showView('queue');
+$('#btnQueue').onclick = () => showView($('#right').classList.contains('show-queue') ? 'lyrics' : 'queue');
+$('#btnDots').onclick = () => $('#pill').classList.toggle('hidden');
+function applySwap(on) {
+  $('#app').classList.toggle('swap', on);
+  document.body.classList.toggle('swap', on);
+  $('#btnSwap').classList.toggle('on', on);
+}
+
+/*
+ * Animasi tukar sisi: panel lagu dan lirik meluncur + memudar ke arah sisi barunya,
+ * posisi ditukar saat tak terlihat, lalu masuk lagi dari arah yang sama (gerak terasa menyambung).
+ */
+const SWAP_OUT_MS = 220, SWAP_IN_MS = 460, SWAP_SHIFT = 70;
+let swapBusy = false;
+async function setSwap(on, animate = false) {
+  if (!animate) { applySwap(on); requestAnimationFrame(() => scrollToItem(focusIdx, false)); return; }
+  if (swapBusy) return;
+  swapBusy = true;
+  const panel = $('.left'), lyrics = $('.right'), art = $('#art');
+  const dir = on ? 1 : -1;                         // panel lagu bergerak ke kanan saat ditukar
+  const artOpacity = getComputedStyle(art).opacity;
+  const slideOut = (el, dx, from) => el.animate(
+    [{ opacity: from, transform: 'translateX(0)' }, { opacity: 0, transform: `translateX(${dx}px)` }],
+    { duration: SWAP_OUT_MS, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' });
+  const slideIn = (el, dx, to) => el.animate(
+    [{ opacity: 0, transform: `translateX(${dx}px)` }, { opacity: to, transform: 'translateX(0)' }],
+    { duration: SWAP_IN_MS, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+
+  const outs = [slideOut(panel, SWAP_SHIFT * dir, 1), slideOut(lyrics, -SWAP_SHIFT * dir, 1), slideOut(art, 0, artOpacity)];
+  await Promise.all(outs.map(a => a.finished));
+  applySwap(on);
+  scrollToItem(focusIdx, false);
+  outs.forEach(a => a.cancel());                   // diganti animasi masuk di frame yang sama
+  slideIn(panel, -SWAP_SHIFT * dir, 1);
+  slideIn(lyrics, SWAP_SHIFT * dir, 1);
+  await slideIn(art, 0, artOpacity).finished;
+  swapBusy = false;
+}
+$('#btnSwap').onclick = () => {
+  if (swapBusy) return;
+  prefs.swap = !prefs.swap; savePrefs(); setSwap(prefs.swap, true);
+};
+const toggleFull = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+$('#btnFull').onclick = toggleFull;
+// Tombol mengikuti status layar penuh, apa pun cara masuk/keluarnya (klik, F, Esc)
+document.addEventListener('fullscreenchange', () => {
+  const on = !!document.fullscreenElement;
+  $('#btnFull').classList.toggle('on', on);
+  $('#btnFull').innerHTML = ICONS[on ? 'unfull' : 'full'];
+  $('#btnFull').title = on ? 'Keluar layar penuh (F)' : 'Layar penuh (F)';
+});
+$('#btnCopy').onclick = () => navigator.clipboard.writeText(state.plain).then(() => toast('Lirik disalin'), () => toast('Gagal menyalin'));
+$('#btnSettings').onclick = e => { e.stopPropagation(); $('#settings').classList.toggle('open'); };
+$('#btnClose').onclick = () => cmd('close');
+document.addEventListener('click', e => { if (!e.target.closest('#settings')) $('#settings').classList.remove('open'); });
+
+$('#btnOpen').onclick = () => $('#fileInput').click();
+$('#fileInput').onchange = e => { loadFiles([...e.target.files]); e.target.value = ''; };
+$('#btnDemo').onclick = () => startDemo();
+/* Pengaturan disimpan di localStorage (WebView2 menyimpannya di folder data plugin) */
+const prefs = (() => { try { return JSON.parse(localStorage.getItem('slPrefs') || '{}'); } catch { return {}; } })();
+const savePrefs = () => { try { localStorage.setItem('slPrefs', JSON.stringify(prefs)); } catch {} };
+function applyPrefs() {
+  state.offset = Number(prefs.offset) || 0;
+  state.blur = prefs.blur !== false;
+  state.estimate = prefs.estimate !== false;
+  setSwap(!!prefs.swap);
+  $('#estOn').checked = state.estimate;
+  const fs = Number(prefs.fsize) || 1;
+  document.documentElement.style.setProperty('--fs', `calc(clamp(28px, 3.3vw, 54px) * ${fs})`);
+  $('#offset').value = state.offset; $('#blurOn').checked = state.blur; $('#fsize').value = fs;
+}
+applyPrefs();
+$('#offset').oninput = e => { prefs.offset = state.offset = Number(e.target.value) || 0; savePrefs(); };
+$('#fsize').oninput = e => { prefs.fsize = Number(e.target.value); savePrefs(); applyPrefs(); setTimeout(() => scrollToItem(focusIdx, false), 50); };
+$('#blurOn').onchange = e => { prefs.blur = state.blur = e.target.checked; savePrefs(); if (focusIdx >= 0) applyDepth(focusIdx); };
+$('#estOn').onchange = e => {
+  prefs.estimate = state.estimate = e.target.checked; savePrefs();
+  if (state.lastLyrics) loadLyricsText(state.lastLyrics.text, state.lastLyrics.format);
+};
+
+let dragDepth = 0;
+window.addEventListener('dragenter', e => { e.preventDefault(); dragDepth++; $('#drop').classList.add('show'); });
+window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('#drop').classList.remove('show'); } });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; $('#drop').classList.remove('show'); loadFiles([...e.dataTransfer.files]); });
+
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space') { e.preventDefault(); cmd('toggle'); }
+  else if (e.code === 'ArrowRight') seekTo(Math.min(state.duration, clock.get() + 5000));
+  else if (e.code === 'ArrowLeft') seekTo(Math.max(0, clock.get() - 5000));
+  else if (e.key === 'q' || e.key === 'Q') $('#btnQueue').click();
+  else if (e.key === 'f' || e.key === 'F') toggleFull();
+});
+window.addEventListener('resize', () => scrollToItem(focusIdx, false));
+
+/* =========================================================================
+   Loop utama
+   ========================================================================= */
+let lastFrame = performance.now();
+function frame() {
+  const now = performance.now(), dt = Math.min(.1, (now - lastFrame) / 1000);
+  lastFrame = now;
+  const raw = clock.get();
+  if (state.mode === 'demo' && clock.playing && state.duration && raw >= state.duration) clock.set(0, true);
+  updateLyrics(raw + state.offset, dt);
+  stepScroll(dt);
+  updateProgress(raw);
+  requestAnimationFrame(frame);
+}
+
+refreshToggles();
+if (state.host) {
+  setMode('host');
+  $('#btnOpen').style.display = $('#btnDemo').style.display = 'none';
+  $('.hint').textContent = 'Lirik dicari otomatis: file .ttml/.lrc di samping lagu → lirik di tag → lrclib.net. Offset positif = lirik muncul lebih cepat. Shortcut: Spasi, ←/→, Q, F, F12 (DevTools).';
+  setTrack({ title: 'Menunggu AIMP…', artist: '' });
+  setCover(makeCover([220, 260, 300], 5));
+  loadLyricsText('');
+  setQueue([], '');
+  window.chrome.webview.addEventListener('message', e => onHostMessage(e.data));
+  window.chrome.webview.postMessage({ cmd: 'ready' });
+} else {
+  startDemo();
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

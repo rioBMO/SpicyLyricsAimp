@@ -1,0 +1,92 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Spicy Lyrics for AIMP
+    Build:  Visual Studio 2022 -> pilih konfigurasi "Release | x64" -> Build.
+    Hasil siap pakai ada di:  dist\x64\SpicyLyricsAimp\
+    Salin folder itu ke:      C:\Program Files\AIMP\Plugins\
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>Library</OutputType>
+    <Platforms>x64;x86</Platforms>
+    <Platform Condition="'$(Platform)' == '' Or '$(Platform)' == 'AnyCPU'">x64</Platform>
+    <PlatformTarget>$(Platform)</PlatformTarget>
+    <!-- Nama file assembly kita. Proxy aimp_dotnet.dll nanti di-rename jadi "SpicyLyricsAimp.dll" -->
+    <AssemblyName>SpicyLyricsAimp_plugin</AssemblyName>
+    <RootNamespace>SpicyLyricsAimp</RootNamespace>
+    <PluginName>SpicyLyricsAimp</PluginName>
+    <LangVersion>latest</LangVersion>
+    <Version>0.1.0</Version>
+    <Product>Spicy Lyrics for AIMP</Product>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <!-- Opsional: isi path folder Plugins AIMP agar hasil build otomatis disalin ke sana.
+         Contoh: C:\Program Files\AIMP\Plugins  (butuh Visual Studio dijalankan sebagai Administrator)
+         atau pakai AIMP versi portable supaya tidak perlu admin. -->
+    <AimpPluginsDir></AimpPluginsDir>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(Platform)' == 'x64'">
+    <PackageReference Include="AimpSDK-X64" Version="5.3.2394.5" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Platform)' == 'x86'">
+    <PackageReference Include="AimpSDK" Version="5.3.2394.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="WindowsBase" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="web\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Susun folder plugin dengan struktur yang dibutuhkan AIMP:
+         SpicyLyricsAimp\
+           SpicyLyricsAimp.dll          <- aimp_dotnet.dll (proxy native, di-rename)
+           SpicyLyricsAimp_plugin.dll   <- kode C# kita
+           AIMP.SDK.dll, Microsoft.Web.WebView2.*.dll, WebView2Loader.dll
+           web\index.html -->
+  <Target Name="PackAimpPlugin" AfterTargets="Build">
+    <PropertyGroup>
+      <DistDir>$(MSBuildProjectDirectory)\dist\$(Platform)\$(PluginName)\</DistDir>
+      <LoaderInRoot>$(OutDir)WebView2Loader.dll</LoaderInRoot>
+      <LoaderInRuntimes>$(OutDir)runtimes\win-$(Platform)\native\WebView2Loader.dll</LoaderInRuntimes>
+    </PropertyGroup>
+    <ItemGroup>
+      <_PluginProxy Include="$(OutDir)aimp_dotnet.dll" />
+      <!-- PENTING: hanya DLL .NET yang boleh ada di folder utama plugin. Loader AIMP .NET mencoba
+           memuat setiap *.dll di sana sebagai assembly .NET. DLL native (WebView2Loader.dll) membuatnya
+           error, lalu loader gagal menulis log ke C:\aimp_dotnet.log (butuh admin), sehingga plugin
+           tidak muncul sama sekali di AIMP. Karena itu WebView2Loader.dll ditaruh di subfolder native\. -->
+      <_PluginDlls Include="$(OutDir)*.dll" Exclude="$(OutDir)aimp_dotnet.dll;$(OutDir)Microsoft.Web.WebView2.Wpf.dll;$(OutDir)WebView2Loader.dll" />
+      <_PluginLoader Include="$(LoaderInRoot)" Condition="Exists('$(LoaderInRoot)')" />
+      <_PluginLoader Include="$(LoaderInRuntimes)" Condition="!Exists('$(LoaderInRoot)') And Exists('$(LoaderInRuntimes)')" />
+      <_PluginWeb Include="$(OutDir)web\**\*" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(OutDir)aimp_dotnet.dll')" Text="aimp_dotnet.dll tidak ditemukan di output. Pastikan paket NuGet AimpSDK-X64 / AimpSDK ter-restore." />
+    <RemoveDir Directories="$(DistDir)" />
+    <Copy SourceFiles="@(_PluginProxy)" DestinationFiles="$(DistDir)$(PluginName).dll" />
+    <Error Condition="'@(_PluginLoader)' == ''" Text="WebView2Loader.dll tidak ditemukan di output. Pastikan paket NuGet Microsoft.Web.WebView2 ter-restore." />
+    <Copy SourceFiles="@(_PluginDlls)" DestinationFolder="$(DistDir)" />
+    <Copy SourceFiles="@(_PluginLoader)" DestinationFolder="$(DistDir)native\" />
+    <Copy SourceFiles="@(_PluginWeb)" DestinationFolder="$(DistDir)web\%(RecursiveDir)" />
+    <Message Importance="high" Text="Plugin AIMP siap: $(DistDir)" />
+
+    <ItemGroup Condition="'$(AimpPluginsDir)' != ''">
+      <_DistFiles Include="$(DistDir)**\*" />
+    </ItemGroup>
+    <Copy Condition="'$(AimpPluginsDir)' != ''" SourceFiles="@(_DistFiles)" DestinationFolder="$(AimpPluginsDir)\$(PluginName)\%(RecursiveDir)" ContinueOnError="true" />
+  </Target>
+
+</Project>
