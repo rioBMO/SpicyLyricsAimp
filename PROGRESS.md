@@ -83,7 +83,7 @@ Lihat juga: [README.md](README.md) (pengguna) · [DEVELOPMENT.md](DEVELOPMENT.md
 
 ## Perlu dikerjakan sebelum rilis pertama (v0.1.0)
 
-- [ ] Buat repo GitHub (lihat bagian "Membuat repo" di bawah)
+- [x] Buat repo GitHub: https://github.com/rioBMO/SpicyLyricsAimp
 - [x] Pilih lisensi dan tambahkan file `LICENSE` (MIT)
 - [x] Samakan nama pembuat: `rioBMO` di plugin dan installer
 - [x] Tambahkan keterangan di README bahwa proyek ini tidak berafiliasi dengan Spicy Lyrics
@@ -129,3 +129,4 @@ Lihat juga: [README.md](README.md) (pengguna) · [DEVELOPMENT.md](DEVELOPMENT.md
 | 2026-11-19 | Tab Playlist (Album/Folder); tukar sisi; ikon layar penuh; animasi ala Spicy Lyrics |
 | 2026-11-19 | Installer Inno Setup, file klik-dua-kali alat align, README + DEVELOPMENT |
 | 2026-11-23 | Dokumen progress ini; lisensi MIT; nama pembuat diseragamkan menjadi rioBMO; keterangan "bukan proyek resmi" di README |
+| 2026-11-23 | Repo GitHub dibuat dan commit pertama di-push |
