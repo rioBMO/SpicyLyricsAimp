@@ -98,7 +98,7 @@ Lihat juga: [README.md](README.md) (pengguna) · [DEVELOPMENT.md](DEVELOPMENT.md
 - [ ] Tambahkan screenshot ke README
 - [x] Jalankan daftar periksa rilis di DEVELOPMENT.md bagian 5, lalu buat GitHub Release `v0.1.0`
   (https://github.com/rioBMO/SpicyLyricsAimp/releases/tag/v0.1.0). Uninstall sudah dicek bersih.
-  - [ ] Sisa uji setelah pasang ulang: nama/penulis/versi di Pengaturan → Plugins, dan F5
+  - [x] Sisa uji setelah pasang ulang: nama/penulis/versi di Pengaturan → Plugins, dan F5
 
 ## Sudah diketahui, belum dikerjakan
 
