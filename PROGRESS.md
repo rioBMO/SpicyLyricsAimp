@@ -41,7 +41,7 @@ Lihat juga: [README.md](README.md) (pengguna) · [DEVELOPMENT.md](DEVELOPMENT.md
 | Highlight per kata dari Enhanced LRC / TTML | ✅ AIMP |
 | Estimasi per kata untuk lirik per baris (bisa dimatikan di ⚙) | ✅ AIMP |
 | Alat lirik per kata dari audio (`tools/align_lyrics.py`, Whisper/stable-ts): 30 lagu diproses | ✅ AIMP |
-| File klik-dua-kali untuk alat tersebut (`Pasang-Align-Lyrics.bat`, `Buat-Lirik-Per-Kata.bat`) | ✅ Dijalankan penuh di Python 3.14 + CUDA (hasil `.elrc` sama persis dengan 3.13) |
+| File klik-dua-kali untuk alat tersebut (`Pasang-Align-Lyrics.bat`, `Buat-Lirik-Per-Kata.bat`) | ✅ Dijalankan penuh di Python 3.14 + CUDA (hasil `.elrc` sama persis dengan 3.13); `Pasang-Align-Lyrics.bat` dari ZIP rilis juga berhasil lewat klik dua kali |
 
 ### Tampilan dan animasi
 
@@ -139,3 +139,4 @@ Lihat juga: [README.md](README.md) (pengguna) · [DEVELOPMENT.md](DEVELOPMENT.md
 | 2026-11-30 | Installer 0.1.0 dibuat (.NET SDK 10 + Inno Setup 6.7.3) dan dipasang lewat wizard; semua fitur 🧪/⬜ dicoba di AIMP dan lolos |
 | 2026-11-30 | GitHub Release `v0.1.0` diterbitkan (installer + ZIP alat align) |
 | 2026-11-30 | Alat align menerima Python 3.14 (sebelumnya 3.10–3.13); diuji penuh dengan PyTorch CUDA |
+| 2026-11-30 | ZIP alat align di Release v0.1.0 diganti versi Python 3.14; pemasangan lewat klik dua kali berhasil |
