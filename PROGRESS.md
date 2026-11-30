@@ -136,5 +136,5 @@ Lihat juga: [README.md](README.md) (pengguna) · [DEVELOPMENT.md](DEVELOPMENT.md
 | 2026-11-19 | Installer Inno Setup, file klik-dua-kali alat align, README + DEVELOPMENT |
 | 2026-11-23 | Dokumen progress ini; lisensi MIT; nama pembuat diseragamkan menjadi rioBMO; keterangan "bukan proyek resmi" di README |
 | 2026-11-23 | Repo GitHub dibuat dan commit pertama di-push |
-| 2026-11-30 | GitHub Release `v0.1.0` diterbitkan (installer + ZIP alat align) |
 | 2026-11-30 | Installer 0.1.0 dibuat (.NET SDK 10 + Inno Setup 6.7.3) dan dipasang lewat wizard; semua fitur 🧪/⬜ dicoba di AIMP dan lolos |
+| 2026-11-30 | GitHub Release `v0.1.0` diterbitkan (installer + ZIP alat align) |
