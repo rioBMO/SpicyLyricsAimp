@@ -125,7 +125,7 @@ lambat). Format lagu: FLAC, MP3, WAV, OGG, OPUS.
    [Releases](https://github.com/rioBMO/SpicyLyricsAimp/releases), lalu ekstrak ke folder mana
    saja, misalnya `Documents\SpicyLyricsAlign`.
 2. Klik dua kali **`Pasang-Align-Lyrics.bat`**. Cukup sekali.
-   Kalau Python belum ada, halaman unduhannya dibuka otomatis: pasang **Python 3.13**, centang
+   Kalau Python belum ada, halaman unduhannya dibuka otomatis: pasang **Python 3.14**, centang
    **"Add python.exe to PATH"**, lalu klik dua kali file itu lagi.
 3. Klik dua kali **`Buat-Lirik-Per-Kata.bat`**, lalu pilih folder musik. Subfoldernya ikut
    diproses. Bisa juga dengan menyeret folder atau file lagu ke file `.bat` ini.

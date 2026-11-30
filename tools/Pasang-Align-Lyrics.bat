@@ -11,18 +11,18 @@ echo  Sekali saja. Unduhan sekitar 3 GB, butuh 10-30 menit.
 echo ============================================================
 echo.
 
-rem --- Cari Python 3.10 - 3.13 (lewat "py" launcher, lalu "python")
+rem --- Cari Python 3.10 - 3.14 (lewat "py" launcher, lalu "python")
 set "PY="
-for %%V in (3.13 3.12 3.11 3.10) do (
+for %%V in (3.14 3.13 3.12 3.11 3.10) do (
     if not defined PY py -%%V -c "import sys" >nul 2>&1 && set "PY=py -%%V"
 )
 if not defined PY (
-    python -c "import sys; sys.exit(0 if (3, 10) <= sys.version_info[:2] <= (3, 13) else 1)" >nul 2>&1 && set "PY=python"
+    python -c "import sys; sys.exit(0 if (3, 10) <= sys.version_info[:2] <= (3, 14) else 1)" >nul 2>&1 && set "PY=python"
 )
 if not defined PY (
-    echo Python 3.13 belum terpasang.
+    echo Python 3.10 - 3.14 belum terpasang.
     echo.
-    echo Halaman unduhan Python akan dibuka. Pilih "Python 3.13" untuk Windows 64-bit.
+    echo Halaman unduhan Python akan dibuka. Pilih "Python 3.14" untuk Windows 64-bit.
     echo Saat memasang, centang "Add python.exe to PATH".
     echo Setelah selesai, klik dua kali file ini lagi.
     start "" "https://www.python.org/downloads/windows/"

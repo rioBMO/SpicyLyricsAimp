@@ -24,7 +24,7 @@ Visual Studio **tidak wajib**. Kalau mau, Visual Studio 2022 dengan workload
 
 | Alat | Untuk |
 |---|---|
-| Python 3.10–3.13 (`winget install Python.Python.3.13`) | Menjalankan `tools/align_lyrics.py` |
+| Python 3.10–3.14 (`winget install Python.Python.3.14`) | Menjalankan `tools/align_lyrics.py` |
 | GPU NVIDIA | Penyelarasan cepat. Tanpa GPU tetap jalan, tapi lambat. |
 
 ---

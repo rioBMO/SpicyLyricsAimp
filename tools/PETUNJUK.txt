@@ -20,7 +20,7 @@ LANGKAH
 1. Ekstrak ZIP ini ke folder mana saja, misalnya Documents\SpicyLyricsAlign.
    (Jangan dijalankan langsung dari dalam ZIP.)
 2. Klik dua kali "Pasang-Align-Lyrics.bat". Sekali saja.
-   Kalau Python belum ada, halaman unduhannya akan dibuka: pasang Python 3.13 dan centang
+   Kalau Python belum ada, halaman unduhannya akan dibuka: pasang Python 3.14 dan centang
    "Add python.exe to PATH", lalu klik dua kali file itu lagi.
 3. Klik dua kali "Buat-Lirik-Per-Kata.bat", lalu pilih folder musik (subfolder ikut diproses).
    Bisa juga: seret folder atau file lagu ke "Buat-Lirik-Per-Kata.bat".
