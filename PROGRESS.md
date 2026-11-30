@@ -3,7 +3,7 @@
 Status pengerjaan Spicy Lyrics for AIMP: apa yang sudah selesai, apa yang sudah diuji, dan apa
 yang masih perlu dikerjakan. Centang kotaknya (`- [x]`) saat sebuah pekerjaan selesai.
 
-Terakhir diperbarui: 2026-11-30 · Versi kode: **0.1.0** (belum dirilis)
+Terakhir diperbarui: 2026-11-30 · Versi kode: **0.1.0** (dirilis 2026-11-30)
 
 Lihat juga: [README.md](README.md) (pengguna) · [DEVELOPMENT.md](DEVELOPMENT.md) (build, rilis, catatan teknis)
 
@@ -96,7 +96,9 @@ Lihat juga: [README.md](README.md) (pengguna) · [DEVELOPMENT.md](DEVELOPMENT.md
 - [ ] Coba installer di Windows yang belum punya WebView2 / VC++ (misalnya Windows Sandbox), untuk memastikan unduhannya jalan
   (ditunda: laptop developer memakai Windows 11 Home, yang tidak punya Windows Sandbox; perlu VM atau PC lain)
 - [ ] Tambahkan screenshot ke README
-- [ ] Jalankan daftar periksa rilis di DEVELOPMENT.md bagian 5, lalu buat GitHub Release `v0.1.0`
+- [x] Jalankan daftar periksa rilis di DEVELOPMENT.md bagian 5, lalu buat GitHub Release `v0.1.0`
+  (https://github.com/rioBMO/SpicyLyricsAimp/releases/tag/v0.1.0). Uninstall sudah dicek bersih.
+  - [ ] Sisa uji setelah pasang ulang: nama/penulis/versi di Pengaturan → Plugins, dan F5
 
 ## Sudah diketahui, belum dikerjakan
 
@@ -134,4 +136,5 @@ Lihat juga: [README.md](README.md) (pengguna) · [DEVELOPMENT.md](DEVELOPMENT.md
 | 2026-11-19 | Installer Inno Setup, file klik-dua-kali alat align, README + DEVELOPMENT |
 | 2026-11-23 | Dokumen progress ini; lisensi MIT; nama pembuat diseragamkan menjadi rioBMO; keterangan "bukan proyek resmi" di README |
 | 2026-11-23 | Repo GitHub dibuat dan commit pertama di-push |
+| 2026-11-30 | GitHub Release `v0.1.0` diterbitkan (installer + ZIP alat align) |
 | 2026-11-30 | Installer 0.1.0 dibuat (.NET SDK 10 + Inno Setup 6.7.3) dan dipasang lewat wizard; semua fitur 🧪/⬜ dicoba di AIMP dan lolos |
