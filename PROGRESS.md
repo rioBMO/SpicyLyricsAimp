@@ -95,7 +95,7 @@ Lihat juga: [README.md](README.md) (pengguna) · [DEVELOPMENT.md](DEVELOPMENT.md
 - [x] Coba installer secara biasa (wizard, bukan mode senyap) ke AIMP sungguhan
 - [ ] Coba installer di Windows yang belum punya WebView2 / VC++ (misalnya Windows Sandbox), untuk memastikan unduhannya jalan
   (ditunda: laptop developer memakai Windows 11 Home, yang tidak punya Windows Sandbox; perlu VM atau PC lain)
-- [ ] Tambahkan screenshot ke README
+- [x] Tambahkan screenshot ke README (mode demo, `docs/`)
 - [x] Jalankan daftar periksa rilis di DEVELOPMENT.md bagian 5, lalu buat GitHub Release `v0.1.0`
   (https://github.com/rioBMO/SpicyLyricsAimp/releases/tag/v0.1.0). Uninstall sudah dicek bersih.
   - [x] Sisa uji setelah pasang ulang: nama/penulis/versi di Pengaturan → Plugins, dan F5

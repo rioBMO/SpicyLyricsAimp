@@ -4,6 +4,12 @@ Plugin untuk pemutar musik [AIMP](https://www.aimp.ru/) yang menampilkan lirik s
 tampilan ala Spicy Lyrics: kata menyala satu per satu, background bergerak dari cover lagu,
 titik interlude, daftar Up Next, dan daftar lagu di playlist yang sedang diputar.
 
+![Jendela lirik: kata menyala satu per satu](docs/screenshot-lirik.png)
+
+![Panel Up Next dengan cover lagu](docs/screenshot-upnext.png)
+
+<sub>Tangkapan layar memakai mode demo bawaan (lirik, judul, dan cover contoh).</sub>
+
 > **Bukan proyek resmi.** Plugin ini tidak berafiliasi dengan, dan tidak didukung oleh,
 > [Spicy Lyrics](https://github.com/Spikerko/spicy-lyrics) maupun pembuatnya, dan juga bukan
 > plugin resmi AIMP. Nama "Spicy Lyrics" dipakai hanya untuk menunjukkan gaya tampilan yang
