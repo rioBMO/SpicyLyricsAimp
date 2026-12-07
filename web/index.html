@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -41,7 +41,9 @@
    { "cmd": "seek", "ms": 12345 } { "cmd": "volume", "value": 0.5 } { "cmd": "mute" }
    { "cmd": "like" } { "cmd": "shuffle" } { "cmd": "repeat" }
    { "cmd": "playIndex", "index": 3 } { "cmd": "removeIndex", "index": 3 }
-   { "cmd": "close" }
+   { "cmd": "close" } { "cmd": "popout" }  (tukar jendela besar <-> jendela mini/PiP)
+
+  JENDELA MINI : index.html?mini=1 -> hanya lirik + background, selalu di atas.
   ============================================================================
 -->
 <style>
@@ -247,6 +249,113 @@ body.swap #art {
 #drop { position: fixed; inset: 0; z-index: 60; display: none; place-items: center; background: rgba(0,0,0,.55); font-size: 26px; font-weight: 800; border: 3px dashed rgba(255,255,255,.6); }
 #drop.show { display: grid; }
 
+/* ---------- Jendela mini (PiP), tata letak seperti popup Spicy Lyrics ----------
+   Lirik memenuhi jendela; pemutar menempel di bawah (dock). Saat diam hanya judul, artis, dan
+   progress bar yang terlihat. Saat mouse bergerak (body.active) dock naik, baris kontrol muncul
+   di bawahnya, dan tombol ✕ / kembali turun di pojok kiri atas. Ukuran mengikuti --u, yaitu sisi
+   jendela yang lebih kecil, supaya dock ikut mengecil sampai ukuran minimum 260 x 180. */
+body.mini {
+  --u: min(1vw, 1.2vh);
+  --gut: clamp(12px, calc(var(--u) * 5), 28px);          /* jarak tepi kiri/kanan */
+  --bot: clamp(8px, calc(var(--u) * 3.5), 20px);         /* jarak tepi bawah */
+  --gap: clamp(3px, calc(var(--u) * 1.5), 8px);
+  --metaH: clamp(30px, calc(var(--u) * 10), 52px);       /* judul + artis */
+  --barRow: clamp(8px, calc(var(--u) * 2.4), 12px);
+  --barH: clamp(3px, calc(var(--u) * 1.1), 6px);
+  --timeSize: clamp(9px, calc(var(--u) * 2.6), 12px);
+  --timeH: calc(var(--barRow) + 3px + var(--timeSize) * 1.3);
+  --playH: clamp(12px, calc(var(--u) * 4.4), 24px);
+  --skipH: clamp(9px, calc(var(--u) * 3.2), 17px);
+  --ctrlH: calc(var(--playH) * 1.6);
+  --volW: clamp(40px, calc(var(--u) * 14), 96px);
+  --vSize: clamp(22px, calc(var(--u) * 7), 34px);        /* tombol pojok kiri atas */
+  --vInset: clamp(6px, calc(var(--u) * 2.5), 12px);
+  --reserve: calc(var(--ctrlH) + var(--gap));            /* tinggi baris kontrol yang muncul */
+  --idleH: calc(var(--bot) + var(--timeH) + var(--gap) + var(--metaH));
+  --drop: var(--reserve);                                /* dock turun sejauh ini saat diam */
+  --dockEase: cubic-bezier(.23, 1, .32, 1);
+}
+body.mini.active { --drop: 0px; }
+body.mini #app { grid-template-columns: 1fr; }
+body.mini #art, body.mini .viewtoggle, body.mini #queue, body.mini #settings, body.mini #btnDots, body.mini .spacer,
+body.mini #pill > :not(#btnPopout):not(#btnClose) { display: none; }
+
+/* Lirik sampai tepi atas dock yang sedang diam */
+body.mini #lyrics {
+  bottom: var(--idleH); padding-left: clamp(12px, 7vw, 88px); padding-right: clamp(12px, 7.5vw, 88px);
+  /* Padding vh di jendela besar (42 + 55) lebih tinggi dari area lirik mini dan membuat kotaknya
+     melebar ke belakang dock; di sini ikut tinggi area lirik (baris aktif di 38%, lihat scrollToItem). */
+  padding-top: calc((100vh - var(--idleH)) * .4); padding-bottom: calc((100vh - var(--idleH)) * .6);
+}
+
+/* Dock */
+body.mini .left { position: fixed; inset: 0; padding: 0; display: block; pointer-events: none; z-index: 5; }
+body.mini .left::before {   /* gradasi gelap supaya teks dock tetap terbaca di background terang */
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0;
+  height: calc(var(--idleH) + var(--reserve) + 28px);
+  background: linear-gradient(to top, rgba(0,0,0,.55), rgba(0,0,0,.4) 55%, transparent);
+  transform: translateY(var(--drop)); transition: transform .5s var(--dockEase);
+}
+body.mini .np {
+  position: absolute; left: 0; right: 0; bottom: var(--bot); max-width: none; padding: 0 var(--gut);
+  pointer-events: auto; transform: translateY(var(--drop)); transition: transform .5s var(--dockEase);
+}
+body.mini .np-title { font-size: clamp(12.5px, calc(var(--u) * 4.2), 20px); line-height: 1.25; }
+body.mini .np-artist { font-size: clamp(10.5px, calc(var(--u) * 3.2), 15px); line-height: 1.35; margin-top: 0; }
+body.mini #seek { margin-top: var(--gap); height: var(--barRow); }
+body.mini #seek .track { top: calc(50% - var(--barH) / 2); height: var(--barH); }
+body.mini #seek:hover .track { top: calc(50% - var(--barH) * .9); height: calc(var(--barH) * 1.8); }
+body.mini .times { font-size: var(--timeSize); line-height: 1.3; margin-top: 3px; }
+
+/* Baris kontrol: ❤ di kiri, transport di tengah, volume di kanan */
+body.mini .controls {
+  position: relative; justify-content: center; gap: clamp(2px, calc(var(--u) * 2), 14px);
+  height: var(--ctrlH); margin-top: var(--gap); opacity: 0; transition: opacity .3s ease;
+}
+body.mini.active .controls { opacity: 1; }
+body.mini:not(.active) .controls, body.mini:not(.active) .topbar { pointer-events: none; }
+body.mini .cb { width: calc(var(--playH) * 1.45); height: var(--ctrlH); border-radius: 8px; }
+body.mini .cb svg { width: var(--skipH); height: var(--skipH); }
+body.mini .cb.big svg { width: var(--playH); height: var(--playH); }
+body.mini .cb.toggle.on::after { margin-top: calc(var(--playH) * 1.25); }
+body.mini #like { position: absolute; left: 0; width: auto; }
+body.mini #like svg { width: calc(var(--playH) * 1.05); height: calc(var(--playH) * 1.05); }
+body.mini #mute { position: absolute; right: calc(var(--volW) + 2px); width: auto !important; }
+body.mini #mute svg { width: clamp(11px, calc(var(--u) * 3.4), 18px); height: clamp(11px, calc(var(--u) * 3.4), 18px); }
+body.mini #vol { position: absolute; right: 0; top: calc(50% - 8px); width: var(--volW); margin: 0; }
+body.mini #vol .track { height: clamp(4px, calc(var(--u) * 1.3), 7px); top: calc(8px - clamp(4px, calc(var(--u) * 1.3), 7px) / 2); }
+
+/* Tombol pojok kiri atas: ✕ di sudut, lalu kembali ke jendela besar; turun dari atas saat aktif */
+body.mini .topbar { top: var(--vInset); left: var(--vInset); z-index: 20; opacity: 0; transform: translateY(-8px); transition: opacity .3s ease, transform .5s var(--dockEase); }
+body.mini.active .topbar { opacity: 1; transform: none; }
+body.mini #pill { flex-direction: row-reverse; padding: 3px; gap: 2px; }
+body.mini .ib { width: var(--vSize); height: var(--vSize); border-radius: 50%; }
+body.mini .ib svg { width: calc(var(--vSize) * .46); height: calc(var(--vSize) * .46); }
+
+/* Jendela tanpa bingkai: strip atas untuk menggeser, tepi tipis untuk mengubah ukuran */
+#dragStrip, .rz { display: none; }
+body.mini #dragStrip { display: block; position: fixed; left: 0; right: 0; top: 0; height: 40px; z-index: 15; }
+body.mini .rz { display: block; position: fixed; z-index: 30; }
+.rz.n, .rz.s { left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
+.rz.e, .rz.w { top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+.rz.n { top: 0; } .rz.s { bottom: 0; } .rz.e { right: 0; } .rz.w { left: 0; }
+.rz.nw, .rz.ne, .rz.sw, .rz.se { width: 10px; height: 10px; }
+.rz.nw { top: 0; left: 0; cursor: nwse-resize; } .rz.se { bottom: 0; right: 0; cursor: nwse-resize; }
+.rz.ne { top: 0; right: 0; cursor: nesw-resize; } .rz.sw { bottom: 0; left: 0; cursor: nesw-resize; }
+
+/* Jendela pendek: waktu disembunyikan. Sempit: ❤ disembunyikan, lalu acak/ulangi. */
+@media (max-height: 230px) {
+  body.mini { --timeH: var(--barRow); }
+  body.mini .times { display: none; }
+}
+@media (max-width: 330px) {
+  body.mini #like { display: none; }
+  body.mini .controls { justify-content: flex-start; }
+}
+@media (max-width: 280px) {
+  body.mini #shuffle, body.mini #repeat { display: none; }
+}
+
 @media (max-width: 860px) {
   #app, #app.swap { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
   .left { order: 2; padding-top: 10px; }
@@ -261,14 +370,15 @@ body.swap #art {
 
 <div id="app">
   <div class="topbar">
-    <button class="dots" id="btnDots" title="Tampilkan/sembunyikan toolbar" data-icon="dots"></button>
+    <button class="dots" id="btnDots" title="Show/hide toolbar" data-icon="dots"></button>
     <div class="pill glass" id="pill">
       <button class="ib" id="btnQueue" title="Up Next (Q)" data-icon="list"></button>
-      <button class="ib" id="btnSwap" title="Tukar sisi panel lagu dan lirik" data-icon="swap"></button>
-      <button class="ib" id="btnFull" title="Layar penuh (F)" data-icon="full"></button>
-      <button class="ib" id="btnCopy" title="Salin lirik" data-icon="copy"></button>
-      <button class="ib" id="btnSettings" title="Pengaturan & buka file" data-icon="gear"></button>
-      <button class="ib" id="btnClose" title="Tutup" data-icon="x"></button>
+      <button class="ib" id="btnSwap" title="Swap song panel and lyrics" data-icon="swap"></button>
+      <button class="ib" id="btnFull" title="Fullscreen (F)" data-icon="full"></button>
+      <button class="ib" id="btnCopy" title="Copy lyrics" data-icon="copy"></button>
+      <button class="ib" id="btnSettings" title="Settings & open files" data-icon="gear"></button>
+      <button class="ib" id="btnPopout" title="Mini player (always on top)" data-icon="pip"></button>
+      <button class="ib" id="btnClose" title="Close" data-icon="x"></button>
     </div>
   </div>
 
@@ -279,13 +389,13 @@ body.swap #art {
       <div class="slider" id="seek"><div class="track"><div class="fill"></div></div></div>
       <div class="times"><span id="tCur">0:00</span><span id="tDur">0:00</span></div>
       <div class="controls">
-        <button class="cb" id="like" title="Suka" data-icon="heart"></button>
+        <button class="cb" id="like" title="Like" data-icon="heart"></button>
         <div class="spacer"></div>
-        <button class="cb toggle" id="shuffle" title="Acak" data-icon="shuffle"></button>
-        <button class="cb" id="prev" title="Sebelumnya" data-icon="prev"></button>
-        <button class="cb big" id="play" title="Putar/Jeda (Spasi)" data-icon="play"></button>
-        <button class="cb" id="next" title="Berikutnya" data-icon="next"></button>
-        <button class="cb toggle" id="repeat" title="Ulangi" data-icon="repeat"></button>
+        <button class="cb toggle" id="shuffle" title="Shuffle" data-icon="shuffle"></button>
+        <button class="cb" id="prev" title="Previous" data-icon="prev"></button>
+        <button class="cb big" id="play" title="Play/Pause (Space)" data-icon="play"></button>
+        <button class="cb" id="next" title="Next" data-icon="next"></button>
+        <button class="cb toggle" id="repeat" title="Repeat" data-icon="repeat"></button>
         <button class="cb" id="mute" title="Volume" data-icon="vol" style="width:30px"></button>
         <div class="slider" id="vol"><div class="track"><div class="fill"></div></div></div>
       </div>
@@ -307,26 +417,26 @@ body.swap #art {
       </div>
     </div>
     <div class="viewtoggle glass">
-      <button id="vLyrics" class="on" title="Lirik" data-icon="bubble"></button>
+      <button id="vLyrics" class="on" title="Lyrics" data-icon="bubble"></button>
       <button id="vQueue" title="Up Next" data-icon="queue"></button>
     </div>
   </section>
 
   <div id="settings" class="glass">
-    <div class="row" style="margin-top:0"><h2 style="margin:0">Pengaturan</h2><span id="modeBadge">demo</span></div>
-    <button class="btn" id="btnOpen">📂 Buka file (audio, lirik, cover)…</button>
-    <button class="btn" id="btnDemo">✨ Kembali ke mode demo</button>
-    <div class="row"><label for="offset">Offset lirik (ms)</label><input type="number" id="offset" value="0" step="50"></div>
-    <div class="row"><label for="fsize">Ukuran lirik</label><input type="range" id="fsize" min="0.7" max="1.4" step="0.05" value="1"></div>
-    <div class="row"><label for="blurOn">Blur baris tak aktif</label><input type="checkbox" id="blurOn" checked></div>
-    <div class="row"><label for="estOn" title="Untuk lirik yang hanya sinkron per baris: kata menyala bergiliran dengan waktu perkiraan">Estimasi per kata (lirik per baris)</label><input type="checkbox" id="estOn" checked></div>
-    <div class="hint">Bisa juga drag &amp; drop file ke jendela. Format lirik: .lrc (biasa / Enhanced per kata), .ttml (per kata/suku kata, format Spicy Lyrics &amp; Apple Music), atau .txt.<br>Offset positif = lirik muncul lebih cepat.<br>Shortcut: Spasi, ←/→ (±5 dtk), Q, F.</div>
+    <div class="row" style="margin-top:0"><h2 style="margin:0">Settings</h2><span id="modeBadge">demo</span></div>
+    <button class="btn" id="btnOpen">📂 Open files (audio, lyrics, cover)…</button>
+    <button class="btn" id="btnDemo">✨ Back to demo mode</button>
+    <div class="row"><label for="offset">Lyrics offset (ms)</label><input type="number" id="offset" value="0" step="50"></div>
+    <div class="row"><label for="fsize">Lyrics size</label><input type="range" id="fsize" min="0.7" max="1.4" step="0.05" value="1"></div>
+    <div class="row"><label for="blurOn">Blur inactive lines</label><input type="checkbox" id="blurOn" checked></div>
+    <div class="row"><label for="estOn" title="For line-synced lyrics: words light up one by one using estimated timing">Estimate word timing (line-synced lyrics)</label><input type="checkbox" id="estOn" checked></div>
+    <div class="hint">You can also drag &amp; drop files onto the window. Lyrics formats: .lrc (plain / Enhanced word-synced), .ttml (word/syllable-synced, Spicy Lyrics &amp; Apple Music format), or .txt.<br>Positive offset = lyrics appear earlier.<br>Shortcuts: Space, ←/→ (±5 s), Q, F.</div>
     <input type="file" id="fileInput" multiple hidden accept="audio/*,image/*,.lrc,.ttml,.xml,.txt,.elrc">
   </div>
 </div>
 
 <div id="toast" class="glass"></div>
-<div id="drop">Lepaskan file audio / lirik / cover di sini</div>
+<div id="drop">Drop audio / lyrics / cover files here</div>
 
 <script>
 'use strict';
@@ -342,6 +452,7 @@ const ICONS = {
   unfull: `<svg viewBox="0 0 24 24" ${S}><path d="M9 4v4a1 1 0 0 1-1 1H4M15 4v4a1 1 0 0 0 1 1h4M20 15h-4a1 1 0 0 0-1 1v4M4 15h4a1 1 0 0 1 1 1v4"/></svg>`,
   copy:   `<svg viewBox="0 0 24 24" ${S}><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>`,
   gear:   `<svg viewBox="0 0 24 24" ${S}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+  pip:    `<svg viewBox="0 0 24 24" ${S}><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="6" height="4" rx="1" fill="currentColor"/></svg>`,
   x:      `<svg viewBox="0 0 24 24" ${S}><path d="M6 6l12 12M18 6 6 18"/></svg>`,
   heart:  `<svg viewBox="0 0 24 24" ${S}><path d="M12 20s-7-4.4-9.2-8.6C1.3 8.4 3.2 5 6.6 5c2 0 3.4 1.1 4.4 2.5C12 6.1 13.4 5 15.4 5c3.4 0 5.3 3.4 3.8 6.4C19 15.6 12 20 12 20z"/></svg>`,
   shuffle:`<svg viewBox="0 0 24 24" ${S}><path d="M16 4h4v4M4 20 20 4M20 16v4h-4M14.5 14.5 20 20M4 4l5 5"/></svg>`,
@@ -362,6 +473,8 @@ document.querySelectorAll('[data-icon]').forEach(el => el.innerHTML = ICONS[el.d
    ========================================================================= */
 const $ = s => document.querySelector(s);
 const lyricsEl = $('#lyrics'), bgEl = $('#bg'), artEl = $('#art');
+const MINI = new URLSearchParams(location.search).has('mini');   // jendela mini (PiP) dari plugin
+document.body.classList.toggle('mini', MINI);
 const state = {
   mode: 'demo',                 // 'demo' | 'audio' | 'host'
   host: !!(window.chrome && window.chrome.webview),
@@ -469,7 +582,7 @@ function attr(el, name) { return el.getAttribute('ttm:' + name) || el.getAttribu
 
 function parseTTML(text) {
   const doc = new DOMParser().parseFromString(text, 'application/xml');
-  if (doc.querySelector('parsererror')) throw new Error('File TTML tidak valid');
+  if (doc.querySelector('parsererror')) throw new Error('Invalid TTML file');
   const agents = [];
   const entries = [];
   for (const p of doc.getElementsByTagNameNS('*', 'p')) {
@@ -684,9 +797,9 @@ function renderLyrics() {
   settling.clear();
   const items = state.items;
   if (!items.length) {
-    showLyricsMessage('Lirik belum tersedia', state.mode === 'host'
-      ? 'Taruh file .lrc / .ttml bernama sama dengan file lagunya di folder yang sama.'
-      : 'Buka file .lrc / .ttml lewat ⚙, atau drag & drop ke sini.');
+    showLyricsMessage('No lyrics available', state.mode === 'host'
+      ? 'Put a .lrc / .ttml file with the same name as the song file in the same folder.'
+      : 'Open a .lrc / .ttml file from ⚙, or drag & drop it here.');
     return;
   }
   const isStatic = items[0].type === 'static';
@@ -1057,14 +1170,14 @@ import('./vendor/kawarp.js').then(({ default: Kawarp }) => {
   k.start();
   canvas.classList.add('on');
   setTimeout(() => bgEl.querySelectorAll('.bg-set').forEach(o => o.remove()), 1200);
-}).catch(err => console.warn('Kawarp tidak tersedia, pakai background CSS:', err));
+}).catch(err => console.warn('Kawarp unavailable, using CSS background:', err));
 
 function setQueue(items, source) {
   state.queue = items;
   $('#qSub').textContent = source ? `Next from ${source}` : 'Next';
   const list = $('#qList');
   list.innerHTML = '';
-  if (!items.length) { list.innerHTML = '<div class="q-artist">Antrean kosong.</div>'; return; }
+  if (!items.length) { list.innerHTML = '<div class="q-artist">Queue is empty.</div>'; return; }
   items.forEach((q, i) => {
     const row = document.createElement('div');
     row.className = 'q-row';
@@ -1072,8 +1185,8 @@ function setQueue(items, source) {
       <div class="q-cover"></div>
       <div class="q-text"><div class="q-title"></div><div class="q-artist"></div></div>
       <div><div class="q-dur"></div><div class="q-actions">
-        <button data-a="like" title="Suka">${ICONS.heart}</button>
-        <button data-a="remove" title="Lewati lagu ini">${ICONS.x}</button>
+        <button data-a="like" title="Like">${ICONS.heart}</button>
+        <button data-a="remove" title="Skip this song">${ICONS.x}</button>
       </div></div>`;
     if (q.cover) row.querySelector('.q-cover').style.backgroundImage = `url("${q.cover}")`;
     row.querySelector('.q-title').textContent = q.title || '';
@@ -1117,7 +1230,7 @@ function cmd(name, arg = {}) {
     case 'prev': cmd('seek', { ms: 0 }); break;
     case 'next':
       if (state.mode === 'demo' && state.queue.length) cmd('playIndex', { index: 0 });
-      else toast('Di AIMP, tombol ini akan lanjut ke lagu berikutnya');
+      else toast('In AIMP, this button skips to the next song');
       break;
     case 'playIndex':
       if (state.mode === 'demo') {
@@ -1128,8 +1241,8 @@ function cmd(name, arg = {}) {
         setTrack({ title: q.title, artist: q.artist, cover: q.cover });
         setQueue(rest, 'Demo Playlist');
         cmd('seek', { ms: 0 });
-        toast('Mode demo: lirik contoh tetap sama');
-      } else toast('Di AIMP, ini akan memutar lagu tersebut');
+        toast('Demo mode: the sample lyrics stay the same');
+      } else toast('In AIMP, this plays that song');
       break;
     case 'removeIndex':
       setQueue(state.queue.filter((_, i) => i !== arg.index), $('#qSub').textContent.replace(/^Next from /, ''));
@@ -1138,7 +1251,7 @@ function cmd(name, arg = {}) {
     case 'like': state.liked = !state.liked; refreshToggles(); break;
     case 'shuffle': state.shuffle = !state.shuffle; refreshToggles(); break;
     case 'repeat': state.repeat = !state.repeat; audio.loop = state.repeat; refreshToggles(); break;
-    case 'close': toast('Di AIMP, tombol ini menutup jendela lirik'); break;
+    case 'close': toast('In AIMP, this button closes the lyrics window'); break;
   }
 }
 function seekTo(ms) { cmd('seek', { ms }); }
@@ -1171,7 +1284,7 @@ function onHostMessage(msg) {
       break;
     }
     case 'lyrics':
-      if (msg.loading) showLyricsMessage('Mencari lirik…', '');
+      if (msg.loading) showLyricsMessage('Searching for lyrics…', '');
       else if (msg.instrumental) showLyricsMessage('♪ Instrumental', '');
       else loadLyricsText(msg.text, msg.format);
       break;
@@ -1248,7 +1361,7 @@ async function loadFiles(files) {
     else if (f.type.startsWith('image/') || /\.(jpe?g|png|webp)$/.test(n)) coverFile = f;
     else if (f.type.startsWith('audio/') || /\.(mp3|flac|m4a|ogg|opus|wav|aac)$/.test(n)) audioFile = f;
   }
-  if (!audioFile && !lyricFile && !coverFile) { toast('Format file tidak dikenali'); return; }
+  if (!audioFile && !lyricFile && !coverFile) { toast('Unrecognized file format'); return; }
   if (audioFile) {
     setMode('audio');
     audio.src = URL.createObjectURL(audioFile);
@@ -1261,7 +1374,7 @@ async function loadFiles(files) {
     if (!lyricFile) loadLyricsText(tags.lyrics || '');
     audio.play().catch(() => {});
   }
-  if (lyricFile) { loadLyricsText(await lyricFile.text(), /\.(ttml|xml)$/i.test(lyricFile.name) ? 'ttml' : undefined); toast('Lirik dimuat: ' + lyricFile.name); }
+  if (lyricFile) { loadLyricsText(await lyricFile.text(), /\.(ttml|xml)$/i.test(lyricFile.name) ? 'ttml' : undefined); toast('Lyrics loaded: ' + lyricFile.name); }
   if (coverFile) setCover(URL.createObjectURL(coverFile));
 }
 
@@ -1304,7 +1417,7 @@ function makeDemoLRC() {
     'Lampu kota tetap menyala', 'Walau tak ada yang menunggu', "I'll keep walking till the morning", 'Till the morning co|o|omes',
   ];
   const f = ms => { const m = Math.floor(ms / 60000); return String(m).padStart(2, '0') + ':' + ((ms - m * 60000) / 1000).toFixed(2).padStart(5, '0'); };
-  const out = ['[ti:Lampu Kota (Demo)]', '[ar:Contoh Artis]'];
+  const out = ['[ti:Lampu Kota (Demo)]', '[ar:Sample Artist]'];
   let t = 6500;
   for (const line of L) {
     if (line === null) { t += 6500; continue; }
@@ -1329,7 +1442,7 @@ function startDemo() {
   demo.lrc = d.text;
   demo.currentCover = makeCover([215, 250, 195, 30], 3);
   state.duration = d.duration;
-  setTrack({ title: 'Lampu Kota (Demo)', artist: 'Contoh Artis', cover: demo.currentCover, duration: d.duration });
+  setTrack({ title: 'Lampu Kota (Demo)', artist: 'Sample Artist', cover: demo.currentCover, duration: d.duration });
   loadLyricsText(d.text);
   const Q = [
     ['Senja di Dago', 'Rana Wibisono', 221000, [20, 340]], ['Paper Planes at 2AM', 'The Quiet Hours', 192000, [200, 260]],
@@ -1391,7 +1504,7 @@ const plNorm = s => (s || '').trim().toLowerCase();
 
 function requestPlaylist() {
   if (state.mode === 'host') window.chrome.webview.postMessage({ cmd: 'getPlaylist' });
-  else if (!pl.items.length) $('#plList').innerHTML = '<div class="q-artist">Hanya tersedia saat dibuka dari AIMP.</div>';
+  else if (!pl.items.length) $('#plList').innerHTML = '<div class="q-artist">Only available when opened from AIMP.</div>';
 }
 
 function setQueueTab(tab) {
@@ -1419,19 +1532,19 @@ function setPlaylist(msg) {
 function renderPlaylist(scrollToCurrent) {
   const cur = pl.items[pl.current];
   let shown = pl.items.map((t, i) => ({ t, i }));
-  let title = pl.source || 'Playlist', empty = 'Playlist kosong.';
+  let title = pl.source || 'Playlist', empty = 'Playlist is empty.';
   if (pl.scope === 'album') {
     title = cur && cur.album ? cur.album : 'Album';
-    empty = 'Lagu yang sedang diputar tidak punya tag album.';
+    empty = 'The current song has no album tag.';
     shown = cur && plNorm(cur.album) ? shown.filter(x => plNorm(x.t.album) === plNorm(cur.album)) : [];
   } else if (pl.scope === 'folder') {
     title = cur && cur.folder ? cur.folder.split(/[\\/]/).pop() : 'Folder';
-    empty = 'Lagu yang sedang diputar bukan file lokal.';
+    empty = 'The current song is not a local file.';
     shown = cur && cur.folder ? shown.filter(x => plNorm(x.t.folder) === plNorm(cur.folder)) : [];
   }
   const min = Math.round(shown.reduce((s, x) => s + (x.t.duration || 0), 0) / 60000);
-  const total = min >= 60 ? `${Math.floor(min / 60)} j ${min % 60} m` : `${min} m`;
-  $('#plSub').textContent = shown.length ? `${title} · ${shown.length} lagu · ${total}` : title;
+  const total = min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} m` : `${min} m`;
+  $('#plSub').textContent = shown.length ? `${title} · ${shown.length} songs · ${total}` : title;
 
   const list = $('#plList');
   list.innerHTML = '';
@@ -1542,11 +1655,40 @@ document.addEventListener('fullscreenchange', () => {
   const on = !!document.fullscreenElement;
   $('#btnFull').classList.toggle('on', on);
   $('#btnFull').innerHTML = ICONS[on ? 'unfull' : 'full'];
-  $('#btnFull').title = on ? 'Keluar layar penuh (F)' : 'Layar penuh (F)';
+  $('#btnFull').title = on ? 'Exit fullscreen (F)' : 'Fullscreen (F)';
 });
-$('#btnCopy').onclick = () => navigator.clipboard.writeText(state.plain).then(() => toast('Lirik disalin'), () => toast('Gagal menyalin'));
+$('#btnCopy').onclick = () => navigator.clipboard.writeText(state.plain).then(() => toast('Lyrics copied'), () => toast('Copy failed'));
 $('#btnSettings').onclick = e => { e.stopPropagation(); $('#settings').classList.toggle('open'); };
 $('#btnClose').onclick = () => cmd('close');
+$('#btnPopout').onclick = () => cmd('popout');
+if (MINI) { $('#btnPopout').title = 'Back to full window'; $('#btnPopout').classList.add('on'); }
+if (!state.host) $('#btnPopout').style.display = 'none';   // jendela mini hanya ada di plugin AIMP
+if (MINI) {
+  // Jendela mini tanpa bingkai: plugin yang menggeser / mengubah ukuran saat tombol mouse ditekan di sini
+  const strip = document.createElement('div');
+  strip.id = 'dragStrip';
+  strip.onmousedown = e => { if (e.button === 0) cmd('drag'); };
+  // Di dalam #app (bukan body), supaya tombol ✕ / ▣ (z-index 20) tetap di atas strip (z-index 15):
+  // #app punya lapisan (stacking context) sendiri, jadi strip di body akan menutupi tombol.
+  $('#app').prepend(strip);
+  for (const edge of ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se']) {
+    const el = document.createElement('div');
+    el.className = 'rz ' + edge;
+    el.onmousedown = e => { if (e.button === 0) cmd('resize', { edge }); };
+    document.body.append(el);
+  }
+  // Dock naik saat mouse bergerak, turun lagi 0,75 detik setelah diam (kecuali kursor di atas dock/tombol)
+  let idleTimer = 0;
+  const rest = () => {
+    if (document.querySelector('.np:hover, .topbar:hover')) idleTimer = setTimeout(rest, 750);
+    else document.body.classList.remove('active');
+  };
+  window.addEventListener('mousemove', () => {
+    document.body.classList.add('active');
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(rest, 750);
+  });
+}
 document.addEventListener('click', e => { if (!e.target.closest('#settings')) $('#settings').classList.remove('open'); });
 
 $('#btnOpen').onclick = () => $('#fileInput').click();
@@ -1559,10 +1701,12 @@ function applyPrefs() {
   state.offset = Number(prefs.offset) || 0;
   state.blur = prefs.blur !== false;
   state.estimate = prefs.estimate !== false;
-  setSwap(!!prefs.swap);
+  setSwap(!!prefs.swap && !MINI);
   $('#estOn').checked = state.estimate;
   const fs = Number(prefs.fsize) || 1;
-  document.documentElement.style.setProperty('--fs', `calc(clamp(28px, 3.3vw, 54px) * ${fs})`);
+  // Mini: ikut lebar, tapi mengecil di jendela pendek/sempit supaya tetap muat beberapa baris
+  const base = MINI ? 'clamp(19px, min(max(27px, 5.5vw), 8vh, 8vw), 42px)' : 'clamp(28px, 3.3vw, 54px)';
+  document.documentElement.style.setProperty('--fs', `calc(${base} * ${fs})`);
   $('#offset').value = state.offset; $('#blurOn').checked = state.blur; $('#fsize').value = fs;
 }
 applyPrefs();
@@ -1585,6 +1729,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Space') { e.preventDefault(); cmd('toggle'); }
   else if (e.code === 'ArrowRight') seekTo(Math.min(state.duration, clock.get() + 5000));
   else if (e.code === 'ArrowLeft') seekTo(Math.max(0, clock.get() - 5000));
+  else if (MINI) return;   // jendela mini: tanpa Up Next dan layar penuh
   else if (e.key === 'q' || e.key === 'Q') $('#btnQueue').click();
   else if (e.key === 'f' || e.key === 'F') toggleFull();
 });
@@ -1609,8 +1754,8 @@ refreshToggles();
 if (state.host) {
   setMode('host');
   $('#btnOpen').style.display = $('#btnDemo').style.display = 'none';
-  $('.hint').textContent = 'Lirik dicari otomatis: file .ttml/.lrc di samping lagu → lirik di tag → lrclib.net. Offset positif = lirik muncul lebih cepat. Shortcut: Spasi, ←/→, Q, F, F12 (DevTools).';
-  setTrack({ title: 'Menunggu AIMP…', artist: '' });
+  $('.hint').textContent = 'Lyrics are found automatically: .ttml/.lrc file next to the song → lyrics in tags → lrclib.net. Positive offset = lyrics appear earlier. Shortcuts: Space, ←/→, Q, F, F12 (DevTools).';
+  setTrack({ title: 'Waiting for AIMP…', artist: '' });
   setCover(makeCover([220, 260, 300], 5));
   loadLyricsText('');
   setQueue([], '');

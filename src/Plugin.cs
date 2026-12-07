@@ -13,11 +13,12 @@ namespace SpicyLyricsAimp
     /// </summary>
     [AimpPlugin("Spicy Lyrics", "rioBMO", "0.1.0",
         AimpPluginType = AimpPluginType.Addons,
-        Description = "Tampilan lirik sinkron per kata ala Spicy Lyrics")]
+        Description = "Word-by-word synced lyrics in the style of Spicy Lyrics")]
     public class Plugin : AimpPlugin
     {
         private AimpBridge _bridge;
         private LyricsForm _form;
+        private LyricsForm _mini;   // jendela mini (PiP), dibuat saat tombol pop-out pertama kali ditekan
         private IAimpAction _action;
         private IAimpMenuItem _menuItem;
 
@@ -30,7 +31,7 @@ namespace SpicyLyricsAimp
             if (Player.Core.CreateObject<IAimpAction>().Result is IAimpAction action)
             {
                 action.Id = "spicylyrics.show";
-                action.Name = "Tampilkan / sembunyikan Spicy Lyrics";
+                action.Name = "Show / hide Spicy Lyrics";
                 action.GroupName = "Spicy Lyrics";
                 action.DefaultLocalHotKey = Player.ServiceActionManager.MakeHotkey(
                     ModifierKeys.Control | ModifierKeys.Shift, 0x4C /* VK_L */);
@@ -56,7 +57,10 @@ namespace SpicyLyricsAimp
             try
             {
                 if (_form == null || _form.IsDisposed)
+                {
                     _form = new LyricsForm(_bridge);
+                    _form.PopoutRequested += ShowMini;
+                }
 
                 if (_form.Visible && _form.WindowState != System.Windows.Forms.FormWindowState.Minimized)
                 {
@@ -64,28 +68,47 @@ namespace SpicyLyricsAimp
                     return;
                 }
 
-                if (_form.WindowState == System.Windows.Forms.FormWindowState.Minimized)
-                    _form.WindowState = System.Windows.Forms.FormWindowState.Normal;
-                _form.Show();
-                _form.Activate();
+                ShowMain();
             }
             catch (Exception ex)
             {
-                System.Windows.Forms.MessageBox.Show("Spicy Lyrics gagal dibuka:\n" + ex, "Spicy Lyrics");
+                System.Windows.Forms.MessageBox.Show("Spicy Lyrics failed to open:\n" + ex, "Spicy Lyrics");
             }
+        }
+
+        /// <summary>Jendela besar dan jendela mini saling menggantikan: hanya satu yang tampil.</summary>
+        private void ShowMain()
+        {
+            _mini?.Hide();
+            if (_form.WindowState == System.Windows.Forms.FormWindowState.Minimized)
+                _form.WindowState = System.Windows.Forms.FormWindowState.Normal;
+            _form.Show();
+            _form.Activate();
+        }
+
+        private void ShowMini()
+        {
+            if (_mini == null || _mini.IsDisposed)
+            {
+                _mini = new LyricsForm(_bridge, mini: true);
+                _mini.PopoutRequested += ShowMain;
+            }
+            _form.Hide();
+            _mini.Show();
         }
 
         public override void Dispose()
         {
             try { Player.ServiceMessageDispatcher.Unhook(_bridge.Hook); } catch { }
             try { if (_menuItem != null) Player.ServiceMenuManager.Delete(_menuItem); } catch { }
-            if (_form != null && !_form.IsDisposed)
+            foreach (var f in new[] { _form, _mini })
             {
-                _form.AllowRealClose = true;
-                _form.Close();
-                _form.Dispose();
+                if (f == null || f.IsDisposed) continue;
+                f.AllowRealClose = true;
+                f.Close();
+                f.Dispose();
             }
-            _form = null;
+            _form = _mini = null;
         }
     }
 }

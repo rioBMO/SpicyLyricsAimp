@@ -3,7 +3,7 @@
 Status pengerjaan Spicy Lyrics for AIMP: apa yang sudah selesai, apa yang sudah diuji, dan apa
 yang masih perlu dikerjakan. Centang kotaknya (`- [x]`) saat sebuah pekerjaan selesai.
 
-Terakhir diperbarui: 2026-11-30 · Versi kode: **0.1.0** (dirilis 2026-11-30)
+Terakhir diperbarui: 2026-12-07 · Versi kode: **0.1.0** (dirilis 2026-11-30)
 
 Lihat juga: [README.md](README.md) (pengguna) · [DEVELOPMENT.md](DEVELOPMENT.md) (build, rilis, catatan teknis)
 
@@ -58,6 +58,9 @@ Lihat juga: [README.md](README.md) (pengguna) · [DEVELOPMENT.md](DEVELOPMENT.md
 | Transisi ganti lagu (lirik, judul, cover) | ✅ AIMP |
 | Blur baris 1,25 px per jarak + scroll pegas | ✅ AIMP |
 | Titik interlude beranimasi; animasi pindah Lirik ↔ Up Next ↔ Playlist | ✅ AIMP |
+| Jendela mini (PiP): selalu di atas, bergantian dengan jendela besar | ✅ AIMP (versi pertama) |
+| Jendela mini bergaya popup Spicy Lyrics: tanpa bingkai, dock bawah (judul, progress, kontrol muncul saat mouse bergerak) | ✅ AIMP |
+| Ukuran awal jendela mini benar-benar 390×379 seperti popup Spicy Lyrics (sebelumnya terkunci di 720×460, batas minimum jendela besar) | 🧪 Uji (form WinForms tiruan + build) |
 
 ### Distribusi
 
@@ -78,6 +81,8 @@ Lihat juga: [README.md](README.md) (pengguna) · [DEVELOPMENT.md](DEVELOPMENT.md
 - ✕ di Up Next mematikan centang lagu di playlist secara permanen.
 - lrclib menolak hasil yang hanya punya lirik biasa.
 - Jendela tetap tanpa bingkai kalau ditutup saat layar penuh.
+- Jendela mini selalu terbuka 720×460: ukurannya diset sebelum batas minimum jendela besar diturunkan.
+- Tombol ✕ / ▣ di jendela mini susah ditekan: strip geser di atasnya menutupi tombol (beda lapisan z-index).
 
 ---
 
@@ -112,7 +117,7 @@ Lihat juga: [README.md](README.md) (pengguna) · [DEVELOPMENT.md](DEVELOPMENT.md
 - [ ] Dukungan AIMP 32-bit (build x86 + installer memilih otomatis)
 - [ ] Alat align mendukung M4A/AAC
 - [ ] Animasi per huruf yang mendorong huruf di sebelahnya, seperti mode "Bloom" Spicy Lyrics
-- [ ] Antarmuka bahasa Inggris (sekarang teks halaman berbahasa Indonesia)
+- [x] Antarmuka bahasa Inggris: halaman, menu/pesan plugin, installer (hanya Inggris), uninstaller (2026-12-07). Lirik lagu demo tetap seperti semula
 - [ ] Cek pembaruan otomatis dari GitHub Releases
 
 ## Batasan dari AIMP / SDK (tidak bisa diperbaiki di sisi plugin)
@@ -140,3 +145,5 @@ Lihat juga: [README.md](README.md) (pengguna) · [DEVELOPMENT.md](DEVELOPMENT.md
 | 2026-11-30 | GitHub Release `v0.1.0` diterbitkan (installer + ZIP alat align) |
 | 2026-11-30 | Alat align menerima Python 3.14 (sebelumnya 3.10–3.13); diuji penuh dengan PyTorch CUDA |
 | 2026-11-30 | ZIP alat align di Release v0.1.0 diganti versi Python 3.14; pemasangan lewat klik dua kali berhasil |
+| 2026-12-07 | Jendela mini (PiP) ala Spicy Lyrics: tombol baru di toolbar, jendela kecil selalu di atas |
+| 2026-12-07 | Antarmuka plugin dan installer diganti ke bahasa Inggris |

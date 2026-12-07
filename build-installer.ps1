@@ -49,6 +49,8 @@ Compress-Archive -Force -DestinationPath $zip -Path @(
     (Join-Path $tools 'PETUNJUK.txt')
 )
 
+Copy-Item -Force (Join-Path $root 'installer\Uninstall-SpicyLyricsAimp.bat') (Join-Path $root "installer\Output\SpicyLyricsAimp-Uninstall-$version.bat")
+
 Write-Host ''
 Write-Host 'Selesai:' -ForegroundColor Green
 Get-ChildItem (Join-Path $root 'installer\Output') | Where-Object { $_.Name -like "*$version*" } |

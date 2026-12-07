@@ -71,16 +71,17 @@ Putar lagu di AIMP seperti biasa. Judul, cover, dan lirik di jendela ini ikut be
 | F, atau ⛶ | Layar penuh |
 | ⧉ | Salin lirik |
 | ⚙ | Pengaturan (lihat di bawah) |
+| ▣ (jendela mini) | Ganti ke jendela mini yang selalu di atas, seperti popup Spicy Lyrics: lirik di atas, judul dan progress bar di bawah. Gerakkan mouse untuk memunculkan kontrol putar dan tombol ✕ / ▣ (kembali ke jendela besar). Geser jendela dari bagian atasnya, ubah ukuran dari tepinya. |
 | ✕ (toolbar atas) | Tutup jendela lirik (buka lagi lewat menu/hotkey) |
 
 ### Pengaturan (⚙)
 
 | Pengaturan | Fungsi |
 |---|---|
-| Offset | Menggeser waktu lirik. Angka positif membuat lirik muncul lebih cepat. |
-| Ukuran teks | Memperbesar atau memperkecil lirik |
-| Blur baris tak aktif | Mematikan blur kalau laptop terasa berat |
-| Estimasi per kata | Menyalakan lirik per kata walaupun liriknya hanya sinkron per baris (lihat di bawah) |
+| Lyrics offset | Menggeser waktu lirik. Angka positif membuat lirik muncul lebih cepat. |
+| Lyrics size | Memperbesar atau memperkecil lirik |
+| Blur inactive lines | Mematikan blur kalau laptop terasa berat |
+| Estimate word timing | Menyalakan lirik per kata walaupun liriknya hanya sinkron per baris (lihat di bawah) |
 
 Pengaturan tersimpan otomatis.
 
@@ -96,7 +97,7 @@ Lirik dicari dengan urutan berikut:
 3. **[lrclib.net](https://lrclib.net)** (internet, gratis). Hasilnya disimpan supaya tidak perlu
    diunduh ulang.
 
-Kalau ketiganya tidak ada, jendela lirik menampilkan "Lirik belum tersedia".
+Kalau ketiganya tidak ada, jendela lirik menampilkan "No lyrics available".
 
 ## Lirik per kata
 
@@ -106,7 +107,7 @@ Supaya kata menyala satu per satu, lirik perlu tahu **kapan setiap kata dinyanyi
 | Sumber lirik | Hasil |
 |---|---|
 | `.ttml` atau Enhanced LRC (`.elrc` / `.lrc` dengan waktu per kata) | Per kata, **tepat** |
-| `.lrc` biasa / tag / lrclib, dengan *Estimasi per kata* aktif (bawaan) | Per kata, **perkiraan**. Kadang tidak pas dengan suara penyanyi. |
+| `.lrc` biasa / tag / lrclib, dengan *Estimate word timing* aktif (bawaan) | Per kata, **perkiraan**. Kadang tidak pas dengan suara penyanyi. |
 | Sama seperti di atas, dengan estimasi dimatikan | Satu baris menyala sekaligus |
 
 ### Alat lirik per kata (opsional, untuk pengguna lanjutan)
@@ -158,7 +159,7 @@ lagu. Hasilnya disimpan di `%LOCALAPPDATA%\SpicyLyricsAimp\lyrics-cache\`.
 | Jendela lirik kosong atau ada pesan WebView2 | Pasang [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) ("Evergreen Bootstrapper"), lalu buka lagi. |
 | Lirik tidak ditemukan padahal ada file `.lrc` | Pastikan file `.lrc` ada di folder yang sama dengan lagunya, dan namanya berisi judul + artis. |
 | Lirik terlalu cepat atau telat | Atur **Offset** di ⚙. |
-| Terasa berat atau patah-patah | Matikan **Blur baris tak aktif** di ⚙. |
+| Terasa berat atau patah-patah | Matikan **Blur inactive lines** di ⚙. |
 
 ## Batasan
 

@@ -50,27 +50,17 @@ OutputDir=Output
 OutputBaseFilename=SpicyLyricsAimp-Setup-{#AppVersion}
 
 [Languages]
-Name: "id"; MessagesFile: "Languages\Indonesian.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
-id.SelectDirLabel=Pilih folder tempat AIMP terpasang (folder yang berisi AIMP.exe). Plugin akan dipasang ke subfolder Plugins di dalamnya.
 en.SelectDirLabel=Choose the folder where AIMP is installed (the folder containing AIMP.exe). The plugin is installed into its Plugins subfolder.
-id.NoAimp=AIMP.exe tidak ditemukan di folder ini:%n%1%n%nPilih folder tempat AIMP terpasang.
 en.NoAimp=AIMP.exe was not found in this folder:%n%1%n%nChoose the folder where AIMP is installed.
-id.Aimp32=AIMP di folder ini versi 32-bit. Plugin ini hanya untuk AIMP 64-bit.%n%nPasang AIMP 64-bit dari aimp.ru, lalu jalankan installer ini lagi.
 en.Aimp32=The AIMP in this folder is 32-bit. This plugin only supports 64-bit AIMP.%n%nInstall 64-bit AIMP from aimp.ru, then run this installer again.
-id.CloseAimp=AIMP sedang berjalan. Tutup AIMP dulu, lalu klik OK.
 en.CloseAimp=AIMP is running. Please close AIMP, then click OK.
-id.NeedNet48=Plugin ini butuh .NET Framework 4.8. Pasang dari https://dotnet.microsoft.com/download/dotnet-framework/net48 lalu jalankan installer ini lagi.
 en.NeedNet48=This plugin requires .NET Framework 4.8. Install it from https://dotnet.microsoft.com/download/dotnet-framework/net48 and run this installer again.
-id.InstallingWebView2=Memasang Microsoft Edge WebView2 Runtime...
 en.InstallingWebView2=Installing Microsoft Edge WebView2 Runtime...
-id.InstallingVC=Memasang Microsoft Visual C++ Runtime...
 en.InstallingVC=Installing Microsoft Visual C++ Runtime...
-id.OpenAimp=Buka AIMP sekarang
 en.OpenAimp=Open AIMP now
-id.Finished=Spicy Lyrics untuk AIMP sudah terpasang.%n%nCara memakai:%n1. Buka AIMP. Kalau diminta, aktifkan plugin baru. Bisa juga lewat Menu → Pengaturan → Plugins, lalu centang "Spicy Lyrics".%n2. Buka jendela lirik lewat Menu AIMP → Spicy Lyrics, atau tekan Ctrl+Shift+L saat jendela AIMP aktif.
 en.Finished=Spicy Lyrics for AIMP has been installed.%n%nHow to use:%n1. Open AIMP. If asked, enable the new plugin, or go to Menu → Preferences → Plugins and tick "Spicy Lyrics".%n2. Open the lyrics window from the AIMP menu → Spicy Lyrics, or press Ctrl+Shift+L while the AIMP window is focused.
 
 [InstallDelete]

@@ -44,8 +44,8 @@ SpicyLyricsAimp/
 │  ├─ index.html               seluruh tampilan (HTML/CSS/JS dalam satu file)
 │  └─ vendor/kawarp.js         background bergerak (MIT, jangan diubah)
 ├─ installer/
-│  ├─ SpicyLyricsAimp.iss      skrip Inno Setup
-│  └─ Languages/Indonesian.isl teks installer bahasa Indonesia (terjemahan tidak resmi Inno Setup)
+│  ├─ SpicyLyricsAimp.iss      skrip Inno Setup (antarmuka bahasa Inggris)
+│  └─ Uninstall-SpicyLyricsAimp.bat  uninstaller klik-dua-kali (disalin ke Output saat build)
 └─ tools/
    ├─ align_lyrics.py          alat lirik per kata (Whisper / stable-ts)
    ├─ Pasang-Align-Lyrics.bat  pemasang alat untuk pengguna (klik dua kali)

@@ -29,6 +29,7 @@ namespace SpicyLyricsAimp
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
         private readonly string _pluginDir;
         private readonly string _dataDir;
+        private readonly bool _mini;
 
         private bool _initStarted, _pageReady;
         private bool _trackDirty = true, _stateDirty = true, _queueDirty = true;
@@ -44,9 +45,14 @@ namespace SpicyLyricsAimp
         /// <summary>Saat false, tombol close hanya menyembunyikan jendela.</summary>
         public bool AllowRealClose { get; set; }
 
-        public LyricsForm(AimpBridge aimp)
+        /// <summary>Tombol pop-out (PiP) di halaman ditekan: Plugin menukar jendela besar dengan jendela mini.</summary>
+        public event Action PopoutRequested;
+
+        /// <param name="mini">Jendela mini ala Picture-in-Picture: kecil, selalu di atas, hanya lirik.</param>
+        public LyricsForm(AimpBridge aimp, bool mini = false)
         {
             _aimp = aimp;
+            _mini = mini;
             _pluginDir = Path.GetDirectoryName(typeof(LyricsForm).Assembly.Location);
             _dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SpicyLyricsAimp");
             _lyrics = new LyricsProvider(Path.Combine(_dataDir, "lyrics-cache"));
@@ -59,6 +65,23 @@ namespace SpicyLyricsAimp
             ShowInTaskbar = true;
             KeyPreview = true;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+
+            if (mini)
+            {
+                // Tanpa bingkai seperti popup Spicy Lyrics: halaman sendiri yang menyediakan
+                // area geser (strip atas) dan tepi pengubah ukuran, lihat perintah "drag"/"resize".
+                Text = "Spicy Lyrics (Mini)";
+                FormBorderStyle = FormBorderStyle.None;
+                // MinimumSize harus diturunkan dulu: selama batas 720x460 jendela besar masih berlaku,
+                // ClientSize yang lebih kecil dinaikkan otomatis ke 720x460.
+                MinimumSize = new Size(260, 180);
+                ClientSize = new Size(390, 379);   // ukuran awal popup Spicy Lyrics
+                TopMost = true;
+                ShowInTaskbar = false;
+                var area = Screen.PrimaryScreen.WorkingArea;   // pojok kanan bawah
+                StartPosition = FormStartPosition.Manual;
+                Location = new Point(area.Right - Width - 24, area.Bottom - Height - 24);
+            }
 
             _web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
             Controls.Add(_web);
@@ -78,11 +101,51 @@ namespace SpicyLyricsAimp
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
+        [DllImport("user32.dll")]
+        private static extern bool ReleaseCapture();
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        private const int WM_NCLBUTTONDOWN = 0xA1;
+
+        /// <summary>Kode hit-test Windows untuk {cmd:"resize", edge:...} dari halaman mini.</summary>
+        private static readonly Dictionary<string, int> ResizeEdges = new Dictionary<string, int>
+        {
+            ["w"] = 10, ["e"] = 11, ["n"] = 12, ["nw"] = 13, ["ne"] = 14, ["s"] = 15, ["sw"] = 16, ["se"] = 17,
+        };
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                if (_mini) cp.ClassStyle |= 0x20000;   // CS_DROPSHADOW: bayangan untuk jendela tanpa bingkai
+                return cp;
+            }
+        }
+
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
             int dark = 1;   // title bar gelap (Windows 10 20H1+ / Windows 11)
             try { DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int)); } catch { }
+            if (_mini)
+            {
+                int round = 2;   // DWMWCP_ROUND: sudut membulat di Windows 11 (diabaikan di Windows 10)
+                try { DwmSetWindowAttribute(Handle, 33, ref round, sizeof(int)); } catch { }
+            }
+        }
+
+        /// <summary>
+        /// Mulai geser/ubah ukuran jendela tanpa bingkai, seolah pengguna menekan title bar atau tepi
+        /// jendela (hitTest = HTCAPTION atau HTLEFT dst.). Dipanggil saat tombol mouse masih ditekan.
+        /// </summary>
+        private void BeginNonClientDrag(int hitTest)
+        {
+            if (!_mini) return;
+            ReleaseCapture();
+            SendMessage(Handle, WM_NCLBUTTONDOWN, (IntPtr)hitTest, IntPtr.Zero);
         }
 
         protected override async void OnShown(EventArgs e)
@@ -175,15 +238,15 @@ namespace SpicyLyricsAimp
                 core.SetVirtualHostNameToFolderMapping(HostName, Path.Combine(_pluginDir, "web"), CoreWebView2HostResourceAccessKind.Allow);
                 core.WebMessageReceived += OnWebMessage;
                 core.ContainsFullScreenElementChanged += (s, e) => SetFullscreen(core.ContainsFullScreenElement);
-                core.Navigate("https://" + HostName + "/index.html");
+                core.Navigate("https://" + HostName + "/index.html" + (_mini ? "?mini=1" : ""));
             }
             catch (WebView2RuntimeNotFoundException)
             {
-                ShowError("Microsoft Edge WebView2 Runtime belum terpasang.\n\nUnduh \"Evergreen Bootstrapper\" dari:\nhttps://developer.microsoft.com/microsoft-edge/webview2/");
+                ShowError("Microsoft Edge WebView2 Runtime is not installed.\n\nDownload the \"Evergreen Bootstrapper\" from:\nhttps://developer.microsoft.com/microsoft-edge/webview2/");
             }
             catch (Exception ex)
             {
-                ShowError("Gagal memuat WebView2:\n" + ex.Message);
+                ShowError("Failed to load WebView2:\n" + ex.Message);
             }
         }
 
@@ -244,6 +307,12 @@ namespace SpicyLyricsAimp
                     case "playTrack": _aimp.PlayPlaylistIndex((int)Num(msg, "index")); break;
                     case "covers": SendCovers(msg); break;
                     case "close": Hide(); break;
+                    case "popout": PopoutRequested?.Invoke(); break;
+                    case "drag": BeginNonClientDrag(2 /* HTCAPTION */); break;
+                    case "resize":
+                        if (msg.TryGetValue("edge", out var edge) && edge is string s && ResizeEdges.TryGetValue(s, out int ht))
+                            BeginNonClientDrag(ht);
+                        break;
                 }
             }
             catch (Exception ex)
@@ -341,7 +410,7 @@ namespace SpicyLyricsAimp
             if (t == null)
             {
                 _trackKey = null;
-                Post(new { type = "track", title = "Tidak ada lagu", artist = "", album = "", cover = (string)null, duration = 0 });
+                Post(new { type = "track", title = "No song playing", artist = "", album = "", cover = (string)null, duration = 0 });
                 Post(new { type = "lyrics", text = "", format = "text" });
                 return;
             }
