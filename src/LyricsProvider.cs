@@ -29,7 +29,7 @@ namespace SpicyLyricsAimp
     internal sealed class LyricsProvider
     {
         // lrclib minta klien mengidentifikasi diri (nama, versi, link proyek).
-        private const string UserAgent = "SpicyLyricsAimp/0.1 (AIMP plugin; https://github.com/rioBMO/SpicyLyricsAimp)";
+        private const string UserAgent = "SpicyLyricsAimp/0.2 (AIMP plugin; https://github.com/rioBMO/SpicyLyricsAimp)";
         private static readonly HttpClient Http = CreateHttp();
         private static readonly string[] SidecarExts = { ".ttml", ".elrc", ".lrc" };
 

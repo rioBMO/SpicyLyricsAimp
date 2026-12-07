@@ -11,7 +11,7 @@ namespace SpicyLyricsAimp
     /// Titik masuk plugin. AIMP memuat SpicyLyricsAimp.dll (proxy aimp_dotnet),
     /// lalu proxy itu mencari kelas turunan AimpPlugin yang punya atribut [AimpPlugin].
     /// </summary>
-    [AimpPlugin("Spicy Lyrics", "rioBMO", "0.1.0",
+    [AimpPlugin("Spicy Lyrics", "rioBMO", "0.2.0",
         AimpPluginType = AimpPluginType.Addons,
         Description = "Word-by-word synced lyrics in the style of Spicy Lyrics")]
     public class Plugin : AimpPlugin

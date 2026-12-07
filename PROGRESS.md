@@ -3,7 +3,7 @@
 Status pengerjaan Spicy Lyrics for AIMP: apa yang sudah selesai, apa yang sudah diuji, dan apa
 yang masih perlu dikerjakan. Centang kotaknya (`- [x]`) saat sebuah pekerjaan selesai.
 
-Terakhir diperbarui: 2026-12-07 · Versi kode: **0.1.0** (dirilis 2026-11-30)
+Terakhir diperbarui: 2026-12-07 · Versi kode: **0.2.0** (dirilis 2026-12-07)
 
 Lihat juga: [README.md](README.md) (pengguna) · [DEVELOPMENT.md](DEVELOPMENT.md) (build, rilis, catatan teknis)
 
@@ -147,3 +147,4 @@ Lihat juga: [README.md](README.md) (pengguna) · [DEVELOPMENT.md](DEVELOPMENT.md
 | 2026-11-30 | ZIP alat align di Release v0.1.0 diganti versi Python 3.14; pemasangan lewat klik dua kali berhasil |
 | 2026-12-07 | Jendela mini (PiP) ala Spicy Lyrics: tombol baru di toolbar, jendela kecil selalu di atas |
 | 2026-12-07 | Antarmuka plugin dan installer diganti ke bahasa Inggris |
+| 2026-12-07 | GitHub Release `v0.2.0` diterbitkan (installer, uninstaller, ZIP alat align) |
